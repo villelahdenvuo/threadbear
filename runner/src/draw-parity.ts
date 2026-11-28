@@ -36,7 +36,6 @@ export const FAMILIES: Record<string, string> = {
   block: 'Blocks in a reply (rich_block.rs, draft_block.rs)',
   link: 'Links into the thread from a reply (reply_links.rs)',
   mark: "A thread link's mark (LinkMark, link_marks.rs)",
-  move: 'A move between the inbox, hibernating and the archive, as a divider with its icon (MoveIcon, reducer/event.rs)',
 };
 
 const NOT_YET = { no: 'Not drawn yet.' };
@@ -62,10 +61,6 @@ export const DRAWN: Record<string, DrawRow> = {
   'row.working': { what: 'Working indicator', ios: 'yes', android: 'yes', web: 'yes', sign: { ios: 'WorkingLine', android: 'WorkingLine' } },
   'row.background': { what: 'Background jobs still going', ios: 'yes', android: 'yes', web: NOT_YET, sign: { ios: 'working', android: 'working' } },
   'row.gap': { what: '"6 min later" divider before a woken turn', ios: 'yes', android: 'yes', web: 'yes', sign: { ios: 'wokeBy', android: 'wokeBy', web: 'gapLabel' } },
-  'move.Hibernate': { what: 'Hibernated (a moon)', ios: 'yes', android: 'yes', web: MOVE_WORDS, sign: { ios: 'moon', android: 'Icon.HIBERNATE' } },
-  'move.Wake': { what: 'Woke up (a sun)', ios: 'yes', android: 'yes', web: MOVE_WORDS, sign: { ios: 'sun.max', android: 'Icon.WAKE' } },
-  'move.Archive': { what: 'Archived', ios: 'yes', android: 'yes', web: MOVE_WORDS, sign: { ios: 'archivebox', android: 'Icon.ARCHIVE' } },
-  'move.Inbox': { what: 'Back in the inbox', ios: 'yes', android: 'yes', web: MOVE_WORDS, sign: { ios: 'tray', android: 'Icon.INBOX' } },
   'row.planCard': { what: 'Plan first card, waiting for approval', ios: 'yes', android: 'yes', web: 'yes', sign: { ios: 'PlanCard', android: 'PlanCard', web: 'PlanCard' } },
   'row.labReview': { what: "Another lab's review of the turn", ios: 'yes', android: 'yes', web: 'yes', sign: { ios: 'ReviewRow', android: 'ReviewRow', web: 'ReviewRow' } },
   'origin.phone': { what: 'Mark on a message sent from the phone', ios: 'yes', android: 'yes', web: { no: 'The website sends as the phone, so the mark would be on the user\'s own messages.' }, sign: { ios: 'PhoneMark', android: 'PhoneMark' } },

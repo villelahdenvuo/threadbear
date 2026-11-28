@@ -393,12 +393,6 @@ export const INDEX_ASKED_API_VERSION = 32;
 // phone's "6 min later · Mine the repo finished" divider. An older
 // backend's validator would turn the row down, so it goes without.
 export const WOKE_BY_API_VERSION = 33;
-// From this one a note row for a move between the inbox, hibernating and
-// the archive carries `move` ({ from, to, by }), so the phones draw the
-// Mac's move divider (Ville, 23 Nov 2026; the runner's `wakeReason` is
-// MESSAGE_WAKE_REASON_API_VERSION).
-// An older backend's validator would turn the row down, so it goes without.
-export const MOVE_NOTES_API_VERSION = 106;
 // From this one a message row whose text links button:<id> carries those
 // buttons' state (docs/protocol/events.md, "Reply buttons"), sent again when one is
 // pressed, and the phone can queue a `press` command. An older backend's
@@ -450,10 +444,6 @@ const PLAN_LOOKBACK = 20_000;
 // every message's text. An older backend's validator would turn the row
 // down, so it goes without.
 export const KEYWORDS_API_VERSION = 74;
-// From this one an approval card on a thread row carries `reason`, what made
-// it ask (docs/protocol/threads.md, "Why a card asks"), for the phone. An older
-// backend's validator would turn the row down, so it goes without.
-export const CARD_REASON_API_VERSION = 106;
 // From this one a threadIndex row carries the thread's `permissionMode`, so
 // another Mac's composer shows its real access (it showed Full access for
 // every other runner's thread, 18 Nov 2026). An older backend's validator
@@ -596,9 +586,7 @@ export type PhoneAsk = { action: string; why?: string; reply?: string; options?:
 // A text message, or one line for a tool call (role "tool", since backend
 // API 2): what the phone and the website show of a thread.
 export type WokeByDoc = { kind: string; description: string };
-export type MessageDoc = { threadId: string; seq: number; role: 'user' | 'assistant' | 'tool' | 'note'; text: string; origin?: string; toolKind?: string; summary?: true; plan?: true; planDecision?: 'go' | 'revise'; turn?: string; wokeBy?: WokeByDoc[]; buttons?: MessageButton[]; pictures?: number; answers?: AskAnswer[]; move?: MoveDoc; wakeReason?: string; at: string; pagedAt?: number };
-// Where a thread moved, on its note's row (API 106).
-export type MoveDoc = { from: string; to: string; by: string };
+export type MessageDoc = { threadId: string; seq: number; role: 'user' | 'assistant' | 'tool' | 'note'; text: string; origin?: string; toolKind?: string; summary?: true; plan?: true; planDecision?: 'go' | 'revise'; turn?: string; wokeBy?: WokeByDoc[]; buttons?: MessageButton[]; pictures?: number; answers?: AskAnswer[]; wakeReason?: string; at: string; pagedAt?: number };
 // A reply button as a message row carries it (API 59): enough to draw it
 // and say where it goes, never its brief or message, which stay on the Mac.
 // target: the new thread's folder name, or the title of the thread it messages.
@@ -4294,7 +4282,6 @@ export class ConvexSync {
     if (v === undefined || v < ASKS_API_VERSION) messages = messages.map((m) => (m.summary ? (({ summary, ...rest }) => rest)(m) : m));
     if (v === undefined || v < TURNS_API_VERSION) messages = messages.map((m) => (m.turn ? (({ turn, ...rest }) => rest)(m) : m));
     if (v === undefined || v < WOKE_BY_API_VERSION) messages = messages.map((m) => (m.wokeBy ? (({ wokeBy, ...rest }) => rest)(m) : m));
-    if (v === undefined || v < MOVE_NOTES_API_VERSION) messages = messages.map((m) => (m.move ? (({ move, ...rest }) => rest)(m) : m));
     // Before API 72 a plan goes as an ordinary reply, still readable whole.
     if (v === undefined || v < PLAN_API_VERSION) messages = messages.map((m) => (m.plan ? (({ plan, ...rest }) => rest)(m) : m));
     // Before API 76 a plan's row says nothing of what became of it.

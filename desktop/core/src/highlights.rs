@@ -265,113 +265,6 @@ impl CiRun {
     }
 }
 
-/// A GitHub Actions run a thread's push or `gh workflow run` set off
-/// (docs/protocol/panels.md, "Highlights", Runs; Swift's `CiRun`).
-#[derive(Clone, Debug, PartialEq, Default)]
-pub struct CiRun {
-    pub id: String,
-    pub workflow: String,
-    /// queued, running, passed, failed, cancelled or skipped; anything else
-    /// is from a newer runner and drawn plain, with no word.
-    pub status: String,
-    pub url: String,
-    pub sha: String,
-    pub branch: Option<String>,
-    pub event: Option<String>,
-    pub at_ms: Option<i64>,
-}
-
-impl CiRun {
-    /// One with no id or url is skipped: there'd be nothing to open.
-    pub fn decode(value: &Value) -> Option<CiRun> {
-        let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
-        let id = text("id").filter(|s| !s.is_empty())?;
-        let url = text("url").filter(|s| !s.is_empty())?;
-        Some(CiRun {
-            id,
-            url,
-            workflow: text("workflow")
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "Workflow".into()),
-            status: text("status").unwrap_or_default(),
-            sha: text("sha").unwrap_or_default(),
-            branch: text("branch").filter(|s| !s.is_empty()),
-            event: text("event"),
-            at_ms: text("at").as_deref().and_then(parse_ms),
-        })
-    }
-
-    /// The word at the end of its row; empty for a status this app doesn't know.
-    pub fn word(&self) -> &'static str {
-        match self.status.as_str() {
-            "queued" => "Queued",
-            "running" => "Running",
-            "passed" => "Passed",
-            "failed" => "Failed",
-            "cancelled" => "Cancelled",
-            "skipped" => "Skipped",
-            _ => "",
-        }
-    }
-
-    /// The SF Symbol for its status (`CiRunText.symbol`).
-    pub fn symbol(&self) -> &'static str {
-        match self.status.as_str() {
-            "queued" => "circle",
-            "running" => "circle.dashed",
-            "passed" => "checkmark.circle",
-            "failed" => "xmark.circle",
-            "cancelled" => "minus.circle",
-            _ => "arrow.uturn.right.circle",
-        }
-    }
-
-    /// "feat · a1b2c3d · 4m ago": its branch, commit and when it started.
-    pub fn detail(&self, now_ms: i64) -> String {
-        let mut bits: Vec<String> = vec![];
-        if let Some(branch) = &self.branch {
-            bits.push(branch.clone());
-        }
-        if !self.sha.is_empty() {
-            bits.push(self.sha.clone());
-        }
-        if let Some(at) = self.at_ms {
-            bits.push(run_ago(at, now_ms));
-        }
-        bits.join(" · ")
-    }
-
-    /// The row's tooltip.
-    pub fn tip(&self) -> String {
-        match self.word() {
-            "" => "Open the run on GitHub".into(),
-            word => format!("{word}. Click to open the run on GitHub."),
-        }
-    }
-}
-
-/// "just now", "4m ago", "3h ago", "2 days ago" (`CiRunText.ago`).
-pub fn run_ago(at_ms: i64, now_ms: i64) -> String {
-    let seconds = (now_ms - at_ms) / 1000;
-    if seconds < 60 {
-        return "just now".into();
-    }
-    let minutes = seconds / 60;
-    if minutes < 60 {
-        return format!("{minutes}m ago");
-    }
-    let hours = seconds / 3600;
-    if hours < 24 {
-        return format!("{hours}h ago");
-    }
-    let days = seconds / 86_400;
-    if days == 1 {
-        "1 day ago".into()
-    } else {
-        format!("{days} days ago")
-    }
-}
-
 /// A link on a project (`ProjectLink`).
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -2314,45 +2207,6 @@ mod tests {
     }
 
     #[test]
-    fn runs_decode_tolerantly_and_show_between_links_and_changes() {
-        use super::*;
-        let decoded = ThreadHighlights::decode(
-            &serde_json::json!({"highlights": [], "edited": [], "runs": [
-                {"id": "run:2", "workflow": "CI", "status": "failed", "url": "https://github.com/o/r/actions/runs/2", "sha": "a1b2c3d", "branch": "feat", "event": "push", "at": "2026-11-12T10:00:00Z"},
-                {"id": "run:1", "workflow": "Lint", "status": "warping", "url": "https://github.com/o/r/actions/runs/1", "sha": "a1b2c3d", "new": 1},
-                {"id": "run:0", "workflow": "No url"}
-            ]}),
-        );
-        assert_eq!(
-            decoded
-                .runs
-                .iter()
-                .map(|r| r.id.as_str())
-                .collect::<Vec<_>>(),
-            vec!["run:2", "run:1"],
-            "the one without a url is skipped"
-        );
-        assert_eq!(decoded.runs[0].word(), "Failed");
-        assert_eq!(
-            decoded.runs[1].word(),
-            "",
-            "a status from a newer runner has no word"
-        );
-        let sections = HighlightSections::build(&decoded);
-        assert_eq!(sections.runs.len(), 2);
-        assert!(!sections.is_empty());
-        let now = parse_ms("2026-11-12T10:04:30Z").unwrap();
-        assert_eq!(decoded.runs[0].detail(now), "feat · a1b2c3d · 4m ago");
-        assert_eq!(decoded.runs[1].detail(now), "a1b2c3d");
-        assert_eq!(
-            decoded.runs[0].tip(),
-            "Failed. Click to open the run on GitHub."
-        );
-        assert_eq!(run_ago(now, now), "just now");
-        assert_eq!(run_ago(now - 86_400_000, now), "1 day ago");
-    }
-
-    #[test]
     fn previews_keep_keys_and_home_dotfolders_to_themselves() {
         use super::preview_private as private;
         let home = "/Users/m";
@@ -2495,28 +2349,6 @@ mod tests {
         assert_eq!(
             ThreadHighlights::decode(&json!({})),
             ThreadHighlights::default()
-        );
-    }
-
-    #[test]
-    fn many_pins_show_the_newest_and_keep_the_rest_behind_show_all() {
-        let pins: Vec<_> = (1..=8)
-            .rev()
-            .map(|n| json!({"id": format!("file:/w/p{n}.png"), "kind": "file", "title": format!("p{n}.png"), "path": format!("/w/p{n}.png"), "how": "pinned", "seq": n, "lastSeq": n, "at": "2026-11-23T08:00:00Z"}))
-            .collect();
-        let sections =
-            HighlightSections::build(&ThreadHighlights::decode(&json!({ "highlights": pins })));
-        assert_eq!(sections.pinned.len(), 8);
-        let (shown, more) = HighlightSections::capped(&sections.pinned, PIN_LIMIT, false);
-        let titles: Vec<_> = shown.iter().map(|h| h.title.as_str()).collect();
-        assert_eq!(titles, ["p8.png", "p7.png", "p6.png", "p5.png", "p4.png"]);
-        assert_eq!(more, 3);
-        // None is lost: Show all brings back every pin.
-        assert_eq!(
-            HighlightSections::capped(&sections.pinned, PIN_LIMIT, true)
-                .0
-                .len(),
-            8
         );
     }
 

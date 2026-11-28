@@ -179,7 +179,6 @@ impl RowDebug {
                 words
             }
             RowContent::Note(note) => note.clone(),
-            RowContent::Move(note) => note.text.clone(),
             RowContent::Error { message, .. } => message.clone(),
             RowContent::Group(group) => group.summary.clone(),
             RowContent::Working(_) => "Working".to_owned(),
@@ -441,7 +440,7 @@ fn row_ids_for(
                 done.turn_id.clone()
             }
         )],
-        P::SystemNote(_) | P::MoveNote(_) => vec![format!("n:{seq}")],
+        P::SystemNote(_) => vec![format!("n:{seq}")],
         P::ThreadRewound(_) => vec![format!("rw:{seq}")],
         P::Error(_) => vec![format!("e:{seq}")],
         P::ActionRun(_) => vec![format!("t:{}", ActionRun::item_id(seq))],

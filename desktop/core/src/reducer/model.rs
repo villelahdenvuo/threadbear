@@ -1822,19 +1822,6 @@ impl TranscriptModel {
                 ));
             }
 
-            EventPayload::MoveNote(note) => {
-                let note = MoveNote {
-                    at: event.ts.clone(),
-                    ..note.clone()
-                };
-                self.append(Row::new(
-                    &format!("n:{seq}"),
-                    seq,
-                    turn_id,
-                    RowContent::Move(note),
-                ));
-            }
-
             EventPayload::Error(message) => {
                 let id = format!("e:{seq}");
                 self.append(Row::new(
@@ -2454,8 +2441,7 @@ impl TranscriptModel {
             | RowContent::Asks(_)
             | RowContent::Review(_)
             | RowContent::Gap(_)
-            | RowContent::PlanCard(_)
-            | RowContent::Move(_) => true,
+            | RowContent::PlanCard(_) => true,
             RowContent::Images { generated, .. } => *generated,
             RowContent::Tool(tool) => {
                 Self::is_taken_end_turn(tool) || self.pressed_runs.contains(&item.id)

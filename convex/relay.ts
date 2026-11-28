@@ -51,8 +51,6 @@ const relayRow = v.object({
   // The asks a user's message answered (API 89), so another Mac draws them
   // as answers.
   answers: v.optional(v.array(v.object({ action: v.string(), answer: v.string() }))),
-  // A note's move (API 106).
-  move: v.optional(v.object({ from: v.string(), to: v.string(), by: v.string() })),
   // Why the runner sent its own message (API 98), so another Mac heads its
   // note as that runner's own Mac does.
   wakeReason: v.optional(v.string()),
@@ -60,7 +58,7 @@ const relayRow = v.object({
 });
 
 type Button = { id: string; title: string; kind: 'start' | 'send'; target?: string; pressedThreadId?: string; failed?: string };
-type Row = { seq: number; role: 'user' | 'assistant' | 'tool' | 'note'; text: string; origin?: string; toolKind?: string; summary?: boolean; plan?: boolean; planDecision?: 'go' | 'revise'; turn?: string; wokeBy?: { kind: string; description: string }[]; buttons?: Button[]; pictures?: number; answers?: { action: string; answer: string }[]; move?: { from: string; to: string; by: string }; wakeReason?: string; at: string };
+type Row = { seq: number; role: 'user' | 'assistant' | 'tool' | 'note'; text: string; origin?: string; toolKind?: string; summary?: boolean; plan?: boolean; planDecision?: 'go' | 'revise'; turn?: string; wokeBy?: { kind: string; description: string }[]; buttons?: Button[]; pictures?: number; answers?: { action: string; answer: string }[]; wakeReason?: string; at: string };
 function toRow(m: Row): Row {
   return {
     seq: m.seq,
@@ -79,7 +77,6 @@ function toRow(m: Row): Row {
     // Only a count a message could have: a runner key writes what it likes.
     ...(m.role === 'user' && Number.isSafeInteger(m.pictures) && m.pictures! >= 1 && m.pictures! <= 999 ? { pictures: m.pictures } : {}),
     ...(m.role === 'user' && m.answers?.length ? { answers: m.answers } : {}),
-    ...(m.role === 'note' && m.move ? { move: { from: m.move.from, to: m.move.to, by: m.move.by } } : {}),
     ...(m.role === 'user' && m.origin === 'runner' && m.wakeReason ? { wakeReason: m.wakeReason } : {}),
     at: m.at,
   };

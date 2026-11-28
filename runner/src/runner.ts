@@ -628,10 +628,6 @@ export type Runtime = {
   // the latest, so an older one finishing late is dropped, and when it began.
   looseEndsRun?: number;
   looseEndsAt?: number;
-  // The next look for GitHub Actions runs (runner/ci-runs.ts), and whether
-  // one is under way.
-  ciTimer?: TimerHandle;
-  ciChecking?: boolean;
   // The wait state its last summary said (wait-state.ts), so a move the
   // table doesn't list is logged.
   waitState?: WaitState;
@@ -639,8 +635,6 @@ export type Runtime = {
   looseEndsBusy?: boolean;
   // That check's look at git, while it's going (LooseEndsPart.checkLooseEnds).
   looseEndsGather?: Promise<LooseEnd[]>;
-  // Command calls that may set off runs, by itemId, until their result.
-  ciCalls?: Set<string>;
   // The card (its seq) of a finished helper that would have archived
   // itself but for threads it started still going: it looks again as each
   // of them finishes (runner/quiet-inbox.ts).
@@ -853,15 +847,6 @@ export class Runner {
   clock: Clock;
   log: Logger;
   defer: (fn: () => void) => void;
-  // Runs `gh` and `git` for GitHub Actions runs (runner/ci-runs.ts); tests
-  // set a fake.
-  ciShell?: CiShell;
-  // PR auto-fix's watch (runner/pr-watch.ts): its state once read, the next
-  // look, whether one is under way, and gh (tests set a fake).
-  prWatch?: PrWatchState;
-  prWatchTimer?: TimerHandle;
-  prWatchBusy?: boolean;
-  prWatchGh?: Gh;
   copyTranscript: typeof copySessionTranscript;
   subagentTranscript: typeof subagentTranscriptPath;
   screenshot: Screenshot;
@@ -2449,13 +2434,6 @@ export class Runner {
     // Sending to a snoozed or archived thread brings it back. A schedule's
     // message notes it came out of the archive, so the run can put it back
     // if it ends with nothing for Mike (the end of the turn, below).
-    // Said in the transcript, before the message, with who sent it (place-moves.ts).
-    const from = this.place(rec);
-    if (from !== 'inbox') {
-      const by = messageBy(text, opts.origin);
-      const awayMs = from === 'hibernating' && rec.snoozedAt ? this.clock.now() - Date.parse(rec.snoozedAt) : undefined;
-      this.emit(st, { type: 'system.note', text: messageMoveText(from, by, opts.origin, awayMs), move: { from, to: 'inbox', by } });
-    }
     // Answering it from his phone without opening it counts as having seen
     // it woke (place.ts, message). Mike doing it is written down first, while
     // the record still says who put it away (runner/inbox-guess.ts).
@@ -3991,7 +3969,8 @@ export class Runner {
       if (!goingOn || rec.archivedAt || activeCoordinator) this.park(st, { kind: 'scheduleRunEnded' });
       else if (!rec.queue.length && !rt.turn && finished && !review && !rec.labReviewOwed && !this.stopping) {
         this.park(st, { kind: 'scheduleRunEnded' });
-        this.update({ threadId: rec.id, archived: true, archivedBy: by ?? 'threadbear', moveNote: { by: 'schedule', text: 'Back in the archive: the scheduled run ended with nothing for you.' } });
+        this.emit(st, { type: 'system.note', text: 'Back in the archive: the scheduled run ended with nothing for you.' });
+        this.update({ threadId: rec.id, archived: true, archivedBy: by ?? 'threadbear', noted: true });
       }
       this.markDirty(st);
     }
@@ -4007,14 +3986,16 @@ export class Runner {
       void this.guessInbox(st, turn.lastText ?? '', Boolean(said?.next?.length));
     }
     if (archive && !rt.turn && !rec.archivedAt && !this.stopping) {
-      this.update({ threadId: rec.id, archived: true, archivedBy: 'agent', moveNote: { text: 'Archived, as the agent was asked to once it had finished.' } });
+      this.emit(st, { type: 'system.note', text: 'Archived, as the agent was asked to once it had finished.' });
+      this.update({ threadId: rec.id, archived: true, archivedBy: 'agent', noted: true });
     }
     let waitingOnProjectWork = false;
     if (waitFor && !rt.turn && !rec.archivedAt && !this.stopping) waitingOnProjectWork = this.waitOn(st, waitFor, snooze, turn.endTurnBy);
     else if (forRuns && !rt.turn && !rec.archivedAt && !this.stopping) waitingOnProjectWork = this.waitRuns(st, forRuns, snooze);
     else if (snooze && !rt.turn && !rec.archivedAt && !this.stopping) this.snoozeAfterTurn(st, snooze, turn.endTurnBy, turn.wakeCheck);
     else if (forApp && !rt.turn && !rec.archivedAt && !this.stopping) {
-      this.update({ threadId: rec.id, snoozedUntil: new Date(this.clock.now() + APP_RESTART_MAX_AGE_MS).toISOString(), moveNote: { by: 'agent', text: 'Hibernating until the Threadbear app restarts onto the new build, a day at most.' } });
+      this.emit(st, { type: 'system.note', text: 'Hibernating until the Threadbear app restarts onto the new build, a day at most.' });
+      this.update({ threadId: rec.id, snoozedUntil: new Date(this.clock.now() + APP_RESTART_MAX_AGE_MS).toISOString(), noted: true });
       // After update, which clears it with the rest of a wait: the app shows
       // it under Running, as its work isn't over until Mike's running it.
       this.park(st, { kind: 'forApp' });
@@ -4166,7 +4147,8 @@ export class Runner {
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const text = until === 'restart' ? 'Hibernating until the runner next starts, as the agent was asked to.'
       : until === 'release' ? 'Hibernating until the runner starts on a new release, as the agent was asked to.' : `Hibernating until ${localWhen(Date.parse(until), timeZone)}, as the agent was asked to.`;
-    this.update({ threadId: rec.id, snoozedUntil: until, byAgent: true, moveNote: { by: 'agent', text } });
+    this.emit(st, { type: 'system.note', text });
+    this.update({ threadId: rec.id, snoozedUntil: until, noted: true, byAgent: true });
   }
 
   // A snooze its agent asked for that didn't take, after a check a wake
@@ -4638,13 +4620,9 @@ export class Runner {
     // With poolId: the provider picked in the menu (its column), for a
     // pool with logins of both. Else the model's, else the thread's own.
     provider?: Provider;
-    // Not from a client: the line a move to or from hibernating or the
-    // archive leaves in the transcript (place-moves.ts, in place-notes.ts's
-    // words). `by` and `text` replace the ones worked out here; false when
-    // the caller writes its own.
-    moveNote?: { by?: MoveBy; text?: string } | false;
     // The caller has already said in the thread why it's hibernating or
-    // archiving it: no second line from here, as moveNote: false.
+    // archiving it (end_turn's snooze or archive, the quiet inbox): no
+    // second line from here (place-notes.ts).
     noted?: boolean;
     // Why, for that line, when the caller knows and hasn't said it.
     why?: string;
@@ -4872,9 +4850,28 @@ export class Runner {
         rt.turn?.turnId,
       );
     }
-    const placeBefore = this.place(rec);
-    const snoozedAtBefore = rec.snoozedAt;
-    const untilBefore = rec.snoozedUntil;
+    // Who it was, for the line in the thread (place-notes.ts).
+    const who = params.byAgent ? 'agent' as const : 'mike' as const;
+    const noteZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (params.snoozedUntil !== undefined && !params.noted) {
+      if (params.snoozedUntil === null) {
+        if (rec.snoozedUntil && !rec.archivedAt) this.emit(st, { type: 'system.note', text: wokenNote({ who, now: this.clock.now(), timeZone: noteZone }) });
+      } else if (params.snoozedUntil === 'restart' || params.snoozedUntil === 'release' || !Number.isNaN(Date.parse(params.snoozedUntil))) {
+        this.emit(st, { type: 'system.note', text: hibernatedNote({ who, until: params.snoozedUntil, now: this.clock.now(), timeZone: noteZone }) });
+      }
+    }
+    if (params.archived !== undefined && !params.noted) {
+      if (params.archived && !rec.archivedAt) {
+        // A verdict from the Archive menu says it already (ARCHIVE_NOTES).
+        const verdict = (params.archivedBy ?? 'mike') === 'mike' && params.verdict && params.verdict !== 'shouldHaveShown';
+        if (!verdict) this.emit(st, { type: 'system.note', text: archivedNote({ by: params.archivedBy ?? who, now: this.clock.now(), timeZone: noteZone, ...(params.why ? { why: params.why } : {}) }) });
+      } else if (!params.archived && rec.archivedAt) {
+        // "Should have shown me", from the archived row's menu or an agent's
+        // `tb unarchive --wrong-hide` (the quiet inbox's daily review).
+        const wrong = params.verdict === 'shouldHaveShown' ? { why: who === 'mike' ? "Quiet inbox shouldn't have hidden it" : "you said Quiet inbox shouldn't have hidden it" } : {};
+        this.emit(st, { type: 'system.note', text: unarchivedNote({ who, now: this.clock.now(), timeZone: noteZone, ...(params.why ? { why: params.why } : {}), ...wrong }) });
+      }
+    }
     if (params.snoozedUntil !== undefined) {
       // Any wait it had ends; a snooze from the inbox or the archive starts
       // counting from now (place.ts, snooze).
@@ -4903,9 +4900,8 @@ export class Runner {
         // His putting away a finished thread, with or without a pick from
         // the Archive menu, is what the inbox guess is scored against.
         if (archiving && by === 'mike') this.noteInboxArchive(st, this.looseEndsCard(st), verdict);
-        // Said in the thread, for the agent or a sweeper reading it later
-        // (archiving says it with the move, below).
-        if (verdict && !archiving && verdict !== rec.archiveVerdict) this.emit(st, { type: 'system.note', text: ARCHIVE_NOTES[verdict] });
+        // Said in the thread, for the agent or a sweeper reading it later.
+        if (verdict && (archiving || verdict !== rec.archiveVerdict)) this.emit(st, { type: 'system.note', text: ARCHIVE_NOTES[verdict] });
         this.park(st, { kind: 'archive', by, ...(verdict ? { verdict } : {}) });
         stop = true;
       } else {
@@ -4919,7 +4915,6 @@ export class Runner {
         if (rec.waitingOnRuns) queueMicrotask(() => this.kickCiRuns(st));
       }
     }
-    this.noteMove(st, params, placeBefore, snoozedAtBefore, untilBefore);
     if (archiving) {
       this.reconcileWaits();
       this.recheckStarter(st);
@@ -5554,7 +5549,6 @@ export class Runner {
     this.markDirty(st);
     this.ciRunsEvent(st, body);
     if (!st.rec.coordinatorHelperFor) this.notify({ method: 'thread.event', params: { threadId: st.rec.id, event } });
-    this.ciRunsEvent(st, body);
     return event;
   }
 
@@ -6268,13 +6262,9 @@ export class Runner {
     // Without archive something in the thread is still to do (a dialog
     // still up, or the access still missing), so it stays in Needs you.
     if (archive) st.rec.forceUnread = false;
-    // Archived now, the note is the move's line, said once.
-    if (archive && !st.rt.turn && !st.rec.archivedAt && this.opening(threadId).text === undefined) {
-      this.update({ threadId, archived: true, archivedBy: 'threadbear', moveNote: { text } });
-      return;
-    }
     this.emit(st, { type: 'system.note', text });
     this.markDirty(st);
+    if (archive && !st.rt.turn && !st.rec.archivedAt && this.opening(threadId).text === undefined) this.update({ threadId, archived: true, archivedBy: 'threadbear', noted: true });
   }
 }
 

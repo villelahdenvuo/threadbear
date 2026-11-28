@@ -65,7 +65,7 @@ A code write wins over the CLI's reason: the runner's hook is why it came to a
 card. Codex's cards carry Codex's own reason in their input and have no
 `source`. A threadbear tool's raise-access card has its title as `reason`; the
 Mac app doesn't repeat it. The phone gets `reason` on the thread row's card
-(backend API 96, scrubbed as its input line is), and another Mac's relay puts
+(backend API 113, scrubbed as its input line is), and another Mac's relay puts
 it back on the card.
 
 ## Queued calls
@@ -389,47 +389,6 @@ came out. A `byline` in a thread with no `startedBy` is dropped. Threads from be
 this have none, and `tb new` outside a thread with no flags could be Mike at
 a terminal, so it has none either. Mirrored to the phone's row from backend
 API 22, and to another runner's sidebar row on a Mac from API 23.
-
-## Moves in the transcript
-
-Every time a thread moves between the inbox, hibernating and the archive,
-its transcript gets one `system.note` with a `move`, so it's clear later when
-it went away, when it came back, and who did it (Ville, 20 Nov 2026):
-
-```ts
-type ThreadPlace = "inbox" | "hibernating" | "archived"
-type ThreadMove = {
-  from: ThreadPlace, to: ThreadPlace,
-  by: "mike" | "agent" | "schedule" | "thread" | "threadbear",
-  until?: string // the wake time, on a move to hibernating that has one
-}
-```
-
-The event's `ts` is when it moved. `text` says it in words, for clients that
-don't know `move` and for the agent reading its thread:
-
-| What happened | `by` | `text`, for example |
-| --- | --- | --- |
-| Mike hibernates it (the app, the phone, `tb snooze`) | `mike` | "Hibernated by you until Monday 24 November, 9 am." |
-| An agent's `update_thread` | `agent` | "Hibernated by an agent until …" |
-| end_turn's `snooze`, Hibernate in words, `waitFor` | `agent` or `mike` | the note each already wrote ("Hibernating until …") |
-| A new wake time while it's away | as above | "Wake time changed by you to …" (`from` and `to` both `hibernating`) |
-| Wake now | `mike` | "Woken by you after 2 days." |
-| Its time comes, a restart, a topic, the threads it waits on | `threadbear` | the "Woke up …" note it already had |
-| A message brings it back | `mike`, `schedule`, `thread` or `threadbear` | "Woke up after 3 hours for a scheduled message.", "Back from the archive for your message." |
-| An answer to a review brings it back | `mike` | "Woke up for your answer to a review." |
-| Archived | from `archivedBy` | "Archived by you.", or the verdict's note; Threadbear's own archives keep their notes |
-| Unarchived | `mike` or `agent` | "Unarchived by you." |
-
-An update that leaves it where it was writes nothing. The note comes before
-the message that brought the thread back. The runner writes these in
-`threads.update` and `threads.send` (`runner/src/place-moves.ts`). The GPUI
-app draws one as a divider with an icon for `to` (or a sun for a wake), the
-words, and the date and time. From backend API 99 the note's message row
-carries `move` (`from`, `to`, `by`), so the iPhone, Android and other Macs
-draw the same divider; the website, and a backend before 99, show the words
-as a note. Threads from before 20 Nov have no moves: nothing recorded
-them, so there is nothing to fill in.
 
 ## Who archived a thread
 

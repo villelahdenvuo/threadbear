@@ -274,12 +274,6 @@ export class CallerGate {
         if (str(p, 'threadId') !== threadId) throw needs("setting a PR's auto-fix wand for another thread");
         return p;
       }
-      // A PR's auto-fix wand, for this thread only: the watch messages the thread that
-      // set it, so turning it on reaches no thread but the caller's own (Ville's OK, 23 Nov).
-      case 'prWatch.set': {
-        if (str(p, 'threadId') !== threadId) throw needs("setting a PR's auto-fix wand for another thread");
-        return p;
-      }
       case 'threads.showPanel': {
         if (str(p, 'threadId') !== threadId) throw needs("opening another thread's panel", 'show_panel');
         return p;

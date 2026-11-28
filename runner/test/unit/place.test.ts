@@ -253,7 +253,6 @@ const VALUES: { [K in keyof PlaceFields]-?: unknown[] } = {
   hibernatedForApp: [true, false],
   waitingOnRuns: [['commit:a'], []],
   snoozedByAgent: [true, false],
-  waitingOnRuns: [['commit:abc1234'], [], 'x'],
   snoozedAt: [EARLIER],
   woke: [{ at: PAST }],
   wakeChecked: [{ said: 'x', from: {} }],

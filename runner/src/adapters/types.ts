@@ -223,6 +223,8 @@ export type ToolApprovalRequest = {
   // patch whose diff arrives separately, stdin whose bytes aren't sent) or
   // hands out access lasting past the one call (Codex's turn permissions).
   noReview?: true;
+  // What made it ask (docs/protocol/threads.md, "Why a card asks").
+  source?: ApprovalSource;
 };
 
 // mode: the permission mode to switch to as the call goes ahead (approving

@@ -204,12 +204,3 @@ pasted (`Desktop only for now.` for all three) is left out of this table.
 | Failed | `mark.Failed` | No: Not drawn yet. | No: Not drawn yet. | No: Not drawn yet. |
 | Done | `mark.Done` | No: Not drawn yet. | No: Not drawn yet. | No: Not drawn yet. |
 | Idle | `mark.Idle` | No: Not drawn yet. | No: Not drawn yet. | No: Not drawn yet. |
-
-## A move between the inbox, hibernating and the archive, as a divider with its icon (MoveIcon, reducer/event.rs)
-
-| What | Kind | iPhone | Android | Website |
-|---|---|---|---|---|
-| Hibernated (a moon) | `move.Hibernate` | Yes | Yes | No: Shown as a plain note, without the divider, icon or time. |
-| Woke up (a sun) | `move.Wake` | Yes | Yes | No: Shown as a plain note, without the divider, icon or time. |
-| Archived | `move.Archive` | Yes | Yes | No: Shown as a plain note, without the divider, icon or time. |
-| Back in the inbox | `move.Inbox` | Yes | Yes | No: Shown as a plain note, without the divider, icon or time. |
