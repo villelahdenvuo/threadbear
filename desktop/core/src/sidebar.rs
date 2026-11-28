@@ -656,7 +656,8 @@ pub const RUNS_WAIT_ROW: &str = "Until its GitHub workflows finish";
 
 /// What a thread waiting on its own work is waiting for, and the tooltip
 /// (`ThreadSummary::waiting_on_work`): threads it waits to hear from, as a
-/// Hibernating row says them, or Mike's app restarting onto what it landed.
+/// Hibernating row says them, GitHub workflows finishing, or Mike's app
+/// restarting onto what it landed.
 pub fn work_wait_row<Tz: TimeZone>(
     t: &ThreadSummary,
     now: &DateTime<Tz>,

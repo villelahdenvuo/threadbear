@@ -105,6 +105,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { makeHarness, tmpDir } from '../helpers/fakes.ts';
 import { PATIENCE_MS } from '../helpers/patience.ts';
+import { CallerGate } from '../../src/rpc-gate.ts';
+import { ErrorCode } from '../../src/protocol.ts';
 
 async function until(ok: () => boolean, what: string): Promise<void> {
   const end = Date.now() + PATIENCE_MS;
@@ -142,4 +144,14 @@ test('a wand turned on in the runner sends the PR\'s problem to its thread and s
   h.runner.setPrWatch(thread.id, [URL], false);
   assert.equal(h.runner.highlights(thread.id).highlights.find((x) => x.kind === 'pr')?.watched, undefined);
   assert.deepEqual(h.runner.listPrWatch().watches, []);
+});
+
+test("a thread on Auto sets a PR's auto-fix wand for itself only", () => {
+  const h = makeHarness();
+  const mine = h.runner.create({ text: 'Mine', accountId: 'claude-3', permissionMode: 'auto' }).thread;
+  const other = h.runner.create({ text: 'Other', accountId: 'claude-3', permissionMode: 'auto' }).thread;
+  const gate = new CallerGate({ runner: h.runner });
+  const p = { threadId: mine.id, urls: ['https://github.com/o/r/pull/1'], on: true };
+  assert.deepEqual(gate.check(mine.id, 'prWatch.set', p), p);
+  assert.throws(() => gate.check(mine.id, 'prWatch.set', { ...p, threadId: other.id }), (e: { code?: number }) => e.code === ErrorCode.notAllowed);
 });

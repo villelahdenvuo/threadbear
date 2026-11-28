@@ -46,10 +46,10 @@ struct PendingCard: View {
             case let .approval(id, name, title, options, inputSummary, _, reason):
                 Label(title, systemImage: "hand.raised")
                     .font(.headline)
-                // What made it ask (backend API 81): Auto's safety check, a
-                // file that runs as code, a patch it can't follow, a rule.
+                // What made it ask (backend API 113): Auto's safety check, a
+                // rule, a hook. As the Mac's card says it under the title.
                 if let reason, !reason.isEmpty {
-                    Label(reason, systemImage: "info.circle")
+                    Text(reason)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

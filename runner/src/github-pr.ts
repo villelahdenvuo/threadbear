@@ -336,10 +336,8 @@ export function forgetStates(ref: PrRef): void {
 // ---- Status for Highlights' Pull requests ----
 // Each PR a thread has linked, made or pinned, with what decides whether it
 // can merge: CI, the review decision, a merge conflict and review threads
-// still open. Ville used a patch panel for this (~/.threadbear/patches/prs)
-// and asked on 20 Nov 2026 for it in Highlights itself. One `gh api graphql`
-// call asks for every PR at once, and an answer is kept 30 seconds, so the
-// app can ask each time Highlights draws.
+// still open. One `gh api graphql` call asks for every PR at once, and an
+// answer is kept 30 seconds, so the app can ask each time Highlights draws.
 
 export type PrCi = 'passed' | 'failed' | 'pending' | '';
 /** A pull request as `gh api graphql` gives it (PR_FIELDS here, pr-watch.ts's

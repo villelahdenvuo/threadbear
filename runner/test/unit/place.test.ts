@@ -55,7 +55,7 @@ const EVENTS: Record<string, PlaceEvent> = {
   wordsFailed: { kind: 'wordsFailed', said: 'soon' },
   waitOn: { kind: 'waitOn', waits: [wait('c')] },
   forApp: { kind: 'forApp' },
-  forRuns: { kind: 'forRuns', keys: ['run:o/r:1'] },
+  forRuns: { kind: 'forRuns', keys: ['commit:abc1234'] },
   checked: { kind: 'checked', threadId: 'b', seq: 9 },
   wake: { kind: 'wake' },
   message: { kind: 'message', fromSchedule: false, fromMike: false },
@@ -90,7 +90,7 @@ type Rec = Record<string, unknown>;
 // update, sendTo and the end of a turn, hibernation.ts, reviews.ts), on a
 // copy of the fields.
 function byHand(r: Rec, e: PlaceEvent): void {
-  const sleepDetail = ['snoozedUntilRestart', 'untilRelease', 'wakeWhen', 'waitingOn', 'hibernatedForApp', 'snoozedByAgent', 'waitingOnRuns'];
+  const sleepDetail = ['snoozedUntilRestart', 'untilRelease', 'wakeWhen', 'waitingOn', 'hibernatedForApp', 'waitingOnRuns', 'snoozedByAgent'];
   const bucket = () => (r.archivedAt ? 'archived' : r.snoozedUntil && Date.parse(r.snoozedUntil as string) > NOW ? 'snoozed' : 'inbox');
   const del = (...ks: string[]) => ks.forEach((k) => delete r[k]);
   switch (e.kind) {
@@ -251,6 +251,7 @@ const VALUES: { [K in keyof PlaceFields]-?: unknown[] } = {
   wakeWhen: [{ said: 'x', pending: true }, { said: 'x', topic: 't', by: 'agent' }, 'nonsense'],
   waitingOn: [[wait('a')], [], 'x'],
   hibernatedForApp: [true, false],
+  waitingOnRuns: [['commit:a'], []],
   snoozedByAgent: [true, false],
   waitingOnRuns: [['commit:abc1234'], [], 'x'],
   snoozedAt: [EARLIER],

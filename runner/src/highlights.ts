@@ -57,8 +57,8 @@ export type HighlightState = {
   // Command calls whose result matters (git commit, git push, gh pr
   // create), by itemId, until their tool.result comes.
   pending?: Record<string, { command: string }>;
-  // Workflows started with `gh workflow run`, for the Runs section
-  // (ci-runs.ts). Not shown as highlights.
+  // Workflows started with `gh workflow run` or `gh run rerun`, for the Runs
+  // section (ci-runs.ts). Not shown as highlights.
   dispatches?: Dispatch[];
 };
 
@@ -613,8 +613,8 @@ function shellWords(s: string): string[] {
 }
 
 export function absolute(p: string, cwd: string, home: string = os.homedir()): string {
-  if (p === '~') return home;
-  if (p.startsWith('~/')) return path.join(home, p.slice(2));
+  if (p === '~') return path.resolve(home);
+  if (p.startsWith('~/')) return path.resolve(path.join(home, p.slice(2)));
   return path.resolve(cwd, p);
 }
 

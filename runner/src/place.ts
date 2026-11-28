@@ -67,15 +67,15 @@ import type { WakeWhen } from './wake-when.ts';
 export const FAR_OFF = '9999-12-31T00:00:00.000Z';
 
 export const PLACE_FIELDS = [
-  'snoozedUntil', 'snoozedUntilRestart', 'untilRelease', 'wakeWhen', 'waitingOn', 'hibernatedForApp', 'snoozedByAgent', 'waitingOnRuns',
+  'snoozedUntil', 'snoozedUntilRestart', 'untilRelease', 'wakeWhen', 'waitingOn', 'hibernatedForApp', 'waitingOnRuns', 'snoozedByAgent',
   'snoozedAt', 'woke', 'wakeChecked', 'archivedAt', 'archivedBy', 'archiveVerdict', 'unarchivedBySchedule', 'keptOut',
 ] as const;
 export type PlaceField = (typeof PLACE_FIELDS)[number];
 export type PlaceFields = Pick<ThreadRecord, PlaceField>;
 
 // The fields that make up a sleep, which every end of one clears.
-const SLEEP_FIELDS = ['snoozedUntil', 'snoozedUntilRestart', 'untilRelease', 'wakeWhen', 'waitingOn', 'hibernatedForApp', 'snoozedByAgent', 'waitingOnRuns'] as const;
-type SleepDetail = Pick<ThreadRecord, 'snoozedUntilRestart' | 'untilRelease' | 'wakeWhen' | 'waitingOn' | 'hibernatedForApp' | 'snoozedByAgent' | 'waitingOnRuns'>;
+const SLEEP_FIELDS = ['snoozedUntil', 'snoozedUntilRestart', 'untilRelease', 'wakeWhen', 'waitingOn', 'hibernatedForApp', 'waitingOnRuns', 'snoozedByAgent'] as const;
+type SleepDetail = Pick<ThreadRecord, 'snoozedUntilRestart' | 'untilRelease' | 'wakeWhen' | 'waitingOn' | 'hibernatedForApp' | 'waitingOnRuns' | 'snoozedByAgent'>;
 export type Wait = NonNullable<ThreadRecord['waitingOn']>[number];
 
 export type SleepFor =
@@ -162,7 +162,7 @@ export function placeOf(rec: PlaceFields): Place {
 }
 
 function sleepFor(rec: PlaceFields): SleepFor {
-  const has = (['snoozedUntilRestart', 'untilRelease', 'wakeWhen', 'waitingOn', 'hibernatedForApp', 'snoozedByAgent', 'waitingOnRuns'] as const).filter((k) => rec[k] !== undefined);
+  const has = (['snoozedUntilRestart', 'untilRelease', 'wakeWhen', 'waitingOn', 'hibernatedForApp', 'waitingOnRuns', 'snoozedByAgent'] as const).filter((k) => rec[k] !== undefined);
   const only = (...ks: string[]) => has.length > 0 && has.every((k) => ks.includes(k));
   if (!has.length) return { kind: 'time' };
   if (only('snoozedByAgent') && rec.snoozedByAgent === true) return { kind: 'time', by: 'agent' };

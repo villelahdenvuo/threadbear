@@ -52,7 +52,7 @@ Answer with only a JSON object: {"verdict": "allow" or "ask", "why": "one plain 
 // logins or folder. One fooled answer would hold for the rest of the
 // thread, so these always go to Mike. A message, a pin, a project's brief
 // are one action each, judged as they come.
-export const NEVER_REVIEWED = new Set(['create_thread', 'update_thread', 'schedule_message', 'update_schedule', 'move_thread'].map((t) => `mcp__threadbear__${t}`));
+export const NEVER_REVIEWED = new Set([...['create_thread', 'update_thread', 'interrupt_thread', 'leave_project', 'schedule_message', 'update_schedule', 'move_thread'].map((t) => `mcp__threadbear__${t}`), 'permissions']);
 
 // Except a thread's schedule to wake itself, the way an agent waits on
 // something outside its turn (wait-loops.ts): Ville, 25 Nov 2026, after an

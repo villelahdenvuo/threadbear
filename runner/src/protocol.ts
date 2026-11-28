@@ -196,6 +196,7 @@ export type Pool = {
   id: string; // "claude", "codex", "convex", or a slug Mike made
   title: string; // "Claude"
   accountIds: string[]; // in order; may mix providers
+  backup?: Record<string, boolean>; // per-login overrides; Grok/OpenCode default to backup
   folders?: string[]; // ~ allowed; a new thread under one starts here
   icon?: string; // an SF Symbol name Mike picked ("leaf"); the app has a fallback
   builtIn?: boolean; // from the code default, not runner.json
@@ -471,9 +472,6 @@ export type Project = {
   // the board as last read (see "Project tasks").
   notion?: string;
   tasks?: ProjectTasks;
-  // The project it's a part of (docs/protocol/projects.md, Projects, "Parts"). One
-  // level: a part has no parts.
-  parentId?: string;
   threadCount: number;
   lastActivityAt?: string;
 };
@@ -938,7 +936,9 @@ export type EventBody =
   // narration: the provider sent only a summary of what the agent wrote
   // (Claude's narration blocks, normalize.ts); a later event with the
   // same itemId replaces it (docs/protocol.md, Transient events).
-  | { type: 'assistant.text'; itemId: string; text: string; summary?: true; givesWay?: true; narration?: true; final?: true }
+  // part: queued CLI part index (1, 2, …) after an earlier CLI part in this
+  // runner turn finished with queued messages left to answer.
+  | { type: 'assistant.text'; itemId: string; text: string; summary?: true; givesWay?: true; narration?: true; final?: true; part?: number }
   | { type: 'reasoning'; itemId: string; text: string }
   | { type: 'tool.call'; itemId: string; name: string; kind: ToolKind; title: string; input: Record<string, unknown> }
   | {
@@ -989,7 +989,9 @@ export type EventBody =
       error?: string;
       errorKind?: TurnErrorKind;
       needs?: NeedsWho;
-      asks?: Ask[];
+      asks?: OpenAsk[];
+      // The earlier card this coordinator wake carried forward, with its ticks.
+      carriedAsks?: { seq: number; ticked?: number[] };
       // With needs "nothing": end_turn's suggested follow-ups.
       next?: string[];
       // "one" when the follow-ups are mutually exclusive directions to choose between; absent means "any" (multi-pick).

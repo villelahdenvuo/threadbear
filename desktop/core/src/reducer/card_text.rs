@@ -81,22 +81,16 @@ impl ApprovalText {
         (!title.is_empty()).then(|| Self::shown(title))
     }
 
-    /// What made the card ask (docs/protocol/threads.md, "Why a card asks"), for
-    /// the info line under its title: Auto's safety check, a file that runs
-    /// as code, a patch Threadbear can't follow (which, and the command), a
-    /// rule, an MCP tool. Ville, 14 Nov 2026: plain Writes asked in an Auto
-    /// thread and nothing on the card said why. Left out when it only
-    /// repeats the runner's own line above it.
+    /// What made the CLI ask (`reason`: Auto's safety check, a rule, a
+    /// hook), shown under the title. Not on a threadbear tool's card, whose
+    /// title already says it (runner_reason), nor when it only repeats the
+    /// title.
     pub fn ask_reason(request: &ApprovalRequest) -> Option<String> {
-        let reason = request
-            .reason
-            .as_deref()
-            .map(str::trim)
-            .filter(|r| !r.is_empty())?;
-        if Self::runner_reason(request).as_deref() == Some(Self::shown(reason).as_str()) {
+        if request.name.starts_with("mcp__threadbear__") {
             return None;
         }
-        Some(Self::shown(reason))
+        let reason = request.reason.as_deref()?.trim();
+        (!reason.is_empty() && reason != request.title.trim()).then(|| Self::shown(reason))
     }
 
     /// The decision in a word or two.

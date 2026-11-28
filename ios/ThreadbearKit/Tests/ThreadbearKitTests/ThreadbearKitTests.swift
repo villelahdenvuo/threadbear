@@ -89,7 +89,7 @@ import UniformTypeIdentifiers
         }
         #expect(options == [.allow, .deny])
         #expect(summary == "ls")
-        // What made it ask (backend API 81), and back out the same.
+        // What made it ask (backend API 113), and back out the same.
         #expect(reason == "Ask mode asks before every edit, command and web fetch.")
         let again = try JSONDecoder().decode(PendingApproval.self, from: JSONEncoder().encode(rows[1].pendingApproval!))
         #expect(again == rows[1].pendingApproval)

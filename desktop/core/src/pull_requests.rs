@@ -10,6 +10,28 @@
 use crate::reducer::event::{DiffHunk, EditDiff};
 use serde::{Deserialize, Serialize};
 
+/// A PR panel's id starts with this, followed by the PR's canonical GitHub URL
+/// (e.g. `threadbear.pr:https://github.com/owner/repo/pull/72`).
+pub const PANEL_PREFIX: &str = "threadbear.pr:";
+
+/// A PR's dock panel id for any GitHub pull request URL, normalized to its
+/// canonical URL so `/files` and `#discussion` links share one panel.
+pub fn panel(url: &str) -> Option<String> {
+    PrRef::parse(url).map(|r| r.panel_id())
+}
+
+/// The canonical PR URL a panel id names, or `None` for any other panel.
+pub fn panel_url(panel: &str) -> Option<&str> {
+    let url = panel.strip_prefix(PANEL_PREFIX)?;
+    PrRef::parse(url)?;
+    Some(url)
+}
+
+/// The parsed repo and number a PR panel id names, or `None` for any other panel.
+pub fn panel_ref(panel: &str) -> Option<PrRef> {
+    PrRef::parse(panel.strip_prefix(PANEL_PREFIX)?)
+}
+
 /// A PR link's repo and number: `https://github.com/<owner>/<repo>/pull/<n>`,
 /// with anything after the number (`/files`, `#discussion`) left off, as the
 /// runner's `parsePrUrl` reads it.
@@ -69,6 +91,11 @@ impl PrRef {
     /// "#72", the tab's name.
     pub fn tab_title(&self) -> String {
         format!("#{}", self.number)
+    }
+
+    /// Its dock panel id (`threadbear.pr:<canonical url>`).
+    pub fn panel_id(&self) -> String {
+        format!("{PANEL_PREFIX}{}", self.url())
     }
 
     /// Its file's name in the app's cache of PRs read before
@@ -528,8 +555,6 @@ fn repo_of(url: &str) -> Option<String> {
 
 /// What decides whether a thread's PR can merge, for Highlights' Pull
 /// requests (the runner's `github.prStatus`).
-/// Ville followed his PRs in a patch panel and asked for them in Highlights
-/// itself (20 Nov 2026); the words and colours are that panel's.
 #[derive(Clone, Debug, PartialEq, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PrStatus {
@@ -846,6 +871,19 @@ mod tests {
         assert_eq!(duration(3720), "1h 02m");
     }
 
+    #[test]
+    fn panel_ids_round_trip_and_normalize() {
+        let id = panel("https://github.com/acme/app/pull/72/files#diff-1").unwrap();
+        assert_eq!(id, "threadbear.pr:https://github.com/acme/app/pull/72");
+        assert_eq!(panel_url(&id), Some("https://github.com/acme/app/pull/72"));
+        let r = panel_ref(&id).unwrap();
+        assert_eq!(r.tab_title(), "#72");
+        assert_eq!(r.panel_id(), id);
+        assert_eq!(panel_url("threadbear.pr:"), None);
+        assert_eq!(panel_url("threadbear.pr:https://example.com/nope"), None);
+        assert_eq!(panel_url("threadbear.highlights"), None);
+    }
+
     fn status(v: serde_json::Value) -> PrStatus {
         PrStatus::decode(&v).expect("decodes")
     }
@@ -853,7 +891,7 @@ mod tests {
     #[test]
     fn a_pr_status_says_what_holds_it_up() {
         let s = status(
-            serde_json::json!({ "title": "Fix totals", "state": "open", "ci": "failed", "review": "changes", "mergeable": "conflicts", "unresolved": 2, "updatedAt": "2026-11-20T08:00:00Z", "later": 1 }),
+            json!({ "title": "Fix totals", "state": "open", "ci": "failed", "review": "changes", "mergeable": "conflicts", "unresolved": 2, "updatedAt": "2026-11-20T08:00:00Z", "later": 1 }),
         );
         assert_eq!(
             s.line(),
@@ -869,46 +907,42 @@ mod tests {
     }
 
     #[test]
-    fn a_pr_status_tone_follows_the_patch_panels_colours() {
+    fn a_pr_status_tone_follows_the_colours() {
         let ready = status(
-            serde_json::json!({ "state": "open", "ci": "passed", "review": "approved", "mergeable": "yes" }),
+            json!({ "state": "open", "ci": "passed", "review": "approved", "mergeable": "yes" }),
         );
         assert_eq!(
             (ready.tone(), ready.line().as_str()),
             (PrTone::Ready, "CI passed · Approved")
         );
         let waiting = status(
-            serde_json::json!({ "state": "open", "ci": "passed", "review": "required", "mergeable": "yes" }),
+            json!({ "state": "open", "ci": "passed", "review": "required", "mergeable": "yes" }),
         );
         assert_eq!(waiting.tone(), PrTone::Blocked);
         let threads = status(
-            serde_json::json!({ "state": "open", "ci": "passed", "review": "approved", "unresolved": 1 }),
+            json!({ "state": "open", "ci": "passed", "review": "approved", "unresolved": 1 }),
         );
         assert_eq!(
             (threads.tone(), threads.line().as_str()),
             (PrTone::Blocked, "CI passed · Approved · 1 open thread")
         );
-        let draft = status(serde_json::json!({ "state": "draft", "ci": "pending" }));
+        let draft = status(json!({ "state": "draft", "ci": "pending" }));
         assert_eq!(
             (draft.tone(), draft.line().as_str()),
             (PrTone::Plain, "Draft · CI running")
         );
-        let merged =
-            status(serde_json::json!({ "state": "merged", "ci": "failed", "review": "approved" }));
+        let merged = status(json!({ "state": "merged", "ci": "failed", "review": "approved" }));
         assert_eq!(
             (merged.tone(), merged.line().as_str(), merged.landed()),
             (PrTone::Plain, "Merged", true)
         );
-        assert_eq!(
-            status(serde_json::json!({ "state": "open" })).line(),
-            "Open"
-        );
+        assert_eq!(status(json!({ "state": "open" })).line(), "Open");
     }
 
     #[test]
     fn a_short_ref_leaves_the_owner_off() {
         assert_eq!(
-            short_ref("https://github.com/granodigital/ecom-api/pull/4940/files").as_deref(),
+            short_ref("https://github.com/acme/ecom-api/pull/4940/files").as_deref(),
             Some("ecom-api#4940")
         );
         assert_eq!(short_ref("https://example.com/x"), None);
