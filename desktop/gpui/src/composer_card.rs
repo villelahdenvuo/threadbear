@@ -2688,20 +2688,6 @@ fn still_running_heading(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The done card's heading while background work goes on: an hourglass and
-/// "Still running", with no Archive.
-fn still_running_heading(cx: &App) -> AnyElement {
-    let mark = crate::icons::symbol("hourglass")
-        .with_size(px(15.))
-        .text_color(style::secondary_text(cx))
-        .into_any_element();
-    h_flex()
-        .w_full()
-        .h(px(metrics::PAGED_HEADING))
-        .child(card_title(mark, 3., "Still running", cx))
-        .into_any_element()
-}
-
 /// A card's title: its mark, then the words in the title font (14 pt medium),
 /// three quarters of a point lower than centring puts them, where TextKit's
 /// rounded-down baseline offset leaves the Swift card's.
