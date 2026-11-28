@@ -834,6 +834,9 @@ export const appSchema = defineSchema({
     // The open card's asks a user's message answered, each its question and
     // the pick (since API 89), so the phone draws them as answers, as the Mac does.
     answers: v.optional(v.array(v.object({ action: v.string(), answer: v.string() }))),
+    // The fork's old move divider (API 106), no longer written or read. Kept so
+    // notes stored before the 28 Nov release still match the schema.
+    move: v.optional(v.object({ from: v.string(), to: v.string(), by: v.string() })),
     // Why the runner sent its own message (origin "runner"), a few words
     // (since API 98): the header of its quiet note, as the Mac draws it.
     wakeReason: v.optional(v.string()),
