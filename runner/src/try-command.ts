@@ -4,7 +4,7 @@
 // alone: the runner and the app watch the ref.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { untrustedGitRunSync } from './safe-git.ts';
 import { endTry, readTry, setTry } from './try-ref.ts';
 import { landTargetFromGit } from './worktrees.ts';
 
@@ -34,8 +34,11 @@ export async function tryCommand(args: string[], cwd = process.cwd(), threadId =
     console.log(ended ? 'Ended the try: the runner and the app go back to main.' : 'Nothing was being tried.');
     return 0;
   }
-  const commit = execFileSync('git', ['-C', top, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-  const dirty = execFileSync('git', ['-C', top, 'status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim();
+  const head = untrustedGitRunSync(top, ['rev-parse', 'HEAD']);
+  const status = untrustedGitRunSync(top, ['status', '--porcelain', '--untracked-files=no']);
+  if (!head.ok || !status.ok) throw new Error(head.stderr.trim() || status.stderr.trim() || 'git failed');
+  const commit = head.stdout.trim();
+  const dirty = status.stdout.trim();
   if (now && now.branch && now.branch !== branch) console.log(`(This replaces the try of ${now.branch}.)`);
   await setTry(mainCheckout, commit, { branch, ...(threadId ? { thread: threadId } : {}), at: new Date().toISOString() });
   console.log([

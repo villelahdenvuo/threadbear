@@ -12,19 +12,19 @@
 // threadbear-try.json says which branch it came from, so the landing of that
 // branch ends the try (worktrees.ts), as does main getting its commit. Then
 // both follow main again.
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { untrustedGit } from './safe-git.ts';
 
 export const TRY_REF = 'refs/threadbear/try';
 export const TRY_FILE = 'threadbear-try.json';
 
 export type TryInfo = { commit: string; branch?: string; thread?: string; at?: string };
 
-function git(cwd: string, args: string[]): Promise<{ ok: boolean; out: string; err: string }> {
-  return new Promise((resolve) => {
-    execFile('git', ['-C', cwd, ...args], { encoding: 'utf8' }, (e, stdout, stderr) => resolve({ ok: !e, out: String(stdout).trim(), err: String(stderr).trim() }));
-  });
+// Through safe-git.ts, so the checkout's own git config runs nothing here.
+async function git(cwd: string, args: string[]): Promise<{ ok: boolean; out: string; err: string }> {
+  const r = await untrustedGit(cwd, args);
+  return { ok: r.ok, out: r.stdout.trim(), err: r.stderr.trim() };
 }
 
 async function commonDir(checkout: string): Promise<string | undefined> {
