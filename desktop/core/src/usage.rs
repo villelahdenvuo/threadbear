@@ -626,15 +626,37 @@ pub fn breakdown(sum: &Hour) -> String {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pace {
     /// Percentage points a day (weekly) or an hour (5-hour) at this rate.
+    /// With quiet weekends, a weekday's rate.
     pub rate: f64,
     /// When it runs out at this rate, if that's before the reset.
     pub runs_out_at: Option<i64>,
     /// What's left when it resets, if it lasts.
     pub left_at_reset: Option<f64>,
+    /// A weekend day's share of a weekday's use, when the week was worked
+    /// out with quiet weekends (`quiet_weekends`).
+    pub weekends: Option<f64>,
 }
+
+/// What a pace was measured over: from, to, and the points gone in between.
+type Measure = (i64, i64, f64);
 
 impl Pace {
     pub fn of(window: &Window, samples: &[Sample], now: i64) -> Option<Pace> {
+        Self::with_weekends(window, samples, now, None, &chrono::Utc)
+    }
+
+    /// `of`, but a week whose login keeps its weekends quiet (`weekends`,
+    /// from `quiet_weekends`) is measured and run on with weekend hours
+    /// counting for that share of a weekday's: a Monday-to-Friday pace isn't
+    /// spread over Saturday and Sunday, and a quiet weekend doesn't make a
+    /// weekday look slow.
+    pub fn with_weekends<Tz: TimeZone>(
+        window: &Window,
+        samples: &[Sample],
+        now: i64,
+        weekends: Option<f64>,
+        zone: &Tz,
+    ) -> Option<Pace> {
         let reset = window.resets_at.filter(|r| *r > now)?;
         let span = match window.kind.as_str() {
             "five_hour" => 5 * HOUR,
@@ -646,49 +668,77 @@ impl Pace {
         let start = reset - span;
         let left = window.remaining;
         let hours = |ms: i64| ms as f64 / HOUR as f64;
-        let mut per_hour = None;
-        if week {
-            // The readings of the last day, within this window: the oldest
-            // one to now, with at least half a day of them.
-            let since = start.max(now - DAY);
-            if let Some(oldest) = samples.iter().find(|s| s.at >= since && s.at < now) {
-                if now - oldest.at >= 12 * HOUR {
-                    per_hour = Some((oldest.remaining - left).max(0.) / hours(now - oldest.at));
+        // The readings of the last day, within this window: the oldest one
+        // to now, with at least half a day of them.
+        let since = start.max(now - DAY);
+        let last_day: Option<Measure> = samples
+            .iter()
+            .filter(|_| week)
+            .find(|s| s.at >= since && s.at < now)
+            .filter(|oldest| now - oldest.at >= 12 * HOUR)
+            .map(|oldest| (oldest.at, now, (oldest.remaining - left).max(0.)));
+        // The week before: what had gone by its last reading, over the time
+        // since it began (each week starts full).
+        let prev_start = start - span;
+        let week_before: Option<Measure> = samples
+            .iter()
+            .filter(|s| week && s.at >= prev_start && s.at < start)
+            .max_by_key(|s| s.at)
+            .filter(|last| last.at - prev_start >= 12 * HOUR)
+            .map(|last| (prev_start, last.at, (100. - last.remaining).max(0.)));
+        let this_week: Measure = (start, now, (100. - left).max(0.));
+        let elapsed = hours(now - start);
+
+        if let (true, Some(share)) = (week, weekends) {
+            // The first of these with at least a quarter of a weekday's
+            // hours in it: the last day alone may have been a weekend.
+            let found = [last_day, (elapsed >= 12.).then_some(this_week), week_before]
+                .into_iter()
+                .flatten()
+                .find_map(|(from, to, used)| {
+                    let worked = weighted_hours(from, to, share, zone);
+                    (worked >= MIN_WORKED_HOURS).then_some(used / worked)
+                });
+            if let Some(per_hour) = found {
+                let mut pace = Pace {
+                    rate: per_hour * 24.,
+                    runs_out_at: None,
+                    left_at_reset: None,
+                    weekends: Some(share),
+                };
+                let ahead = per_hour * weighted_hours(now, reset, share, zone);
+                if per_hour > 0. && ahead > left {
+                    pace.runs_out_at = runs_out(now, reset, left, per_hour, share, zone);
                 }
+                if pace.runs_out_at.is_none() {
+                    pace.left_at_reset = Some((left - ahead).max(0.));
+                }
+                return Some(pace);
             }
         }
-        let elapsed = hours(now - start);
-        if week && per_hour.is_none() && elapsed < 12. {
+
+        let per_hour = match last_day {
+            Some((from, to, used)) => used / hours(to - from),
             // Under half a day into the week, a busy first hour run on around
             // the clock says it runs out in two days. Go by the week before
-            // instead: what had gone by its last reading, over the time since
-            // it began (each week starts full). No week before: too early to
-            // say.
-            let prev_start = start - span;
-            let last = samples
-                .iter()
-                .filter(|s| s.at >= prev_start && s.at < start)
-                .max_by_key(|s| s.at)?;
-            let prev_elapsed = hours(last.at - prev_start);
-            if prev_elapsed < 12. {
-                return None;
+            // instead. No week before: too early to say.
+            None if week && elapsed < 12. => {
+                let (from, to, used) = week_before?;
+                used / hours(to - from)
             }
-            per_hour = Some((100. - last.remaining).max(0.) / prev_elapsed);
-        }
-        let per_hour = match per_hour {
-            Some(p) => p,
             None => {
                 // Too early in the window to say anything.
                 if elapsed < if week { 2. } else { 0.25 } {
                     return None;
                 }
-                (100. - left).max(0.) / elapsed
+                this_week.2 / elapsed
             }
         };
         let mut pace = Pace {
             rate: per_hour * if week { 24. } else { 1. },
             runs_out_at: None,
             left_at_reset: None,
+            weekends: None,
         };
         let to_reset = hours(reset - now);
         if per_hour > 0. && left / per_hour < to_reset {
@@ -715,6 +765,108 @@ impl Pace {
             }
         )
     }
+}
+
+// ---- Quiet weekends ----
+
+/// Whole days of token history needed before the weekends are judged:
+/// enough for at least three weekend days.
+pub const WEEKEND_MIN_DAYS: usize = 10;
+/// A weekend day using under this share of a weekday's tokens is quiet.
+pub const QUIET_WEEKEND: f64 = 0.25;
+/// A pace measured over fewer weekday-hours than this (a stretch that was
+/// mostly weekend) says too little to go on.
+const MIN_WORKED_HOURS: f64 = 6.;
+
+fn is_weekend<Tz: TimeZone>(at: i64, zone: &Tz) -> bool {
+    local(at, zone)
+        .is_some_and(|d| matches!(d.weekday(), chrono::Weekday::Sat | chrono::Weekday::Sun))
+}
+
+/// The local days from `from` to `to`, cut at each midnight: each piece's
+/// start and end.
+fn day_pieces<Tz: TimeZone>(from: i64, to: i64, zone: &Tz) -> Vec<(i64, i64)> {
+    let mut pieces = Vec::new();
+    let mut at = from;
+    while at < to {
+        let next = day_start_after(at, 1, zone);
+        let end = if next > at {
+            next.min(to)
+        } else {
+            (at + DAY).min(to)
+        };
+        pieces.push((at, end));
+        at = end;
+    }
+    pieces
+}
+
+/// Hours from `from` to `to`, with a weekend hour counting as `share` of one.
+fn weighted_hours<Tz: TimeZone>(from: i64, to: i64, share: f64, zone: &Tz) -> f64 {
+    day_pieces(from, to, zone)
+        .map(|(a, b)| {
+            let w = if is_weekend(a, zone) { share } else { 1. };
+            w * (b - a) as f64 / HOUR as f64
+        })
+        .sum()
+}
+
+/// When `left` points run out from `from`, going down `per_hour` on a
+/// weekday and `share` of that at a weekend; None if not before `until`.
+fn runs_out<Tz: TimeZone>(
+    from: i64,
+    until: i64,
+    left: f64,
+    per_hour: f64,
+    share: f64,
+    zone: &Tz,
+) -> Option<i64> {
+    let mut need = left;
+    for (a, b) in day_pieces(from, until, zone) {
+        let rate = per_hour * if is_weekend(a, zone) { share } else { 1. };
+        let used = rate * (b - a) as f64 / HOUR as f64;
+        if rate > 0. && used >= need {
+            return Some(a + (need / rate * HOUR as f64) as i64);
+        }
+        need -= used;
+    }
+    None
+}
+
+/// A weekend day's share of a weekday's tokens, when a login's token
+/// history (`Stats::hours`) is long enough and its weekends are clearly
+/// quiet; None otherwise, and the pace goes on as if every day were alike.
+/// Only whole days count: from the day after its first hour with tokens (the
+/// history may start part way through it) to yesterday.
+pub fn quiet_weekends<Tz: TimeZone>(hours: &[Hour], now: i64, zone: &Tz) -> Option<f64> {
+    let first = hours
+        .iter()
+        .filter(|h| h.total() > 0)
+        .map(|h| h.start)
+        .min()?;
+    let from = day_start_after(first, 1, zone);
+    let to = start_of_day(now, zone);
+    let (mut weekdays, mut weekend_days) = (0usize, 0usize);
+    let (mut weekday_tokens, mut weekend_tokens) = (0f64, 0f64);
+    for (a, b) in day_pieces(from, to, zone) {
+        let tokens: f64 = hours
+            .iter()
+            .filter(|h| h.start >= a && h.start < b)
+            .map(|h| h.total() as f64)
+            .sum();
+        if is_weekend(a, zone) {
+            weekend_days += 1;
+            weekend_tokens += tokens;
+        } else {
+            weekdays += 1;
+            weekday_tokens += tokens;
+        }
+    }
+    if weekdays + weekend_days < WEEKEND_MIN_DAYS || weekend_days < 2 || weekday_tokens <= 0. {
+        return None;
+    }
+    let share = (weekend_tokens / weekend_days as f64) / (weekday_tokens / weekdays as f64);
+    (share < QUIET_WEEKEND).then_some(share)
 }
 
 /// How much of a weekly window left unused at the reset is worth pointing
@@ -1823,16 +1975,20 @@ impl Meter {
     pub fn new<Tz: TimeZone>(
         window: &Window,
         samples: &[Sample],
+        weekends: Option<f64>,
         stale: bool,
         now: i64,
         zone: &Tz,
     ) -> Meter {
-        let pace = Pace::of(window, samples, now);
+        let pace = Pace::with_weekends(window, samples, now, weekends, zone);
         // The tooltip says how fast it's going even from old numbers, as the
         // Swift meter's does; only the chart and the line under it don't.
         let mut tip = vec![window_line(window, now, zone, None)];
         if let Some(pace) = &pace {
             let mut line = format!("Going at about {}", pace.rate_text(&window.kind));
+            if pace.weekends.is_some() {
+                line.push_str(" on weekdays, with quiet weekends");
+            }
             if let Some(at) = pace.runs_out_at {
                 line.push_str(&format!(", so it runs out {}", reset_words(at, now, zone)));
             } else if let Some(left) = pace.left_at_reset {
@@ -2745,11 +2901,13 @@ fn login_row<Tz: TimeZone>(
         } else {
             Vec::new()
         };
+        // Whether this login keeps its weekends quiet, from its tokens.
+        let weekends = stats.and_then(|s| quiet_weekends(s.hours(&account.id), now, zone));
         for window in main_windows(u).into_iter().chain(model_weeks) {
             let samples = stats.map_or(&[][..], |s| {
                 s.samples(&account.id, &window.kind, Some(&window.title))
             });
-            meters.push(Meter::new(window, samples, u.stale, now, zone));
+            meters.push(Meter::new(window, samples, weekends, u.stale, now, zone));
         }
         // When the numbers are old, since when.
         if let (true, Some(read_at)) = (u.stale, u.read_at) {
@@ -3439,6 +3597,105 @@ mod tests {
             remaining: 45.,
         }];
         assert!((Pace::of(&w, &recent, now).unwrap().rate - 15.).abs() < 0.01);
+    }
+
+    /// Token hours from 9 am to 5 pm on each October day from `first` to the
+    /// 28th, on the days `works` picks. The 17th is a Saturday.
+    fn history(first: u32, works: impl Fn(u32) -> bool) -> Vec<Hour> {
+        (first..=28)
+            .filter(|d| works(*d))
+            .flat_map(|d| (9..17).map(move |h| hour_of(at_on(d, h, 0), 1_000_000)))
+            .collect()
+    }
+
+    fn weekday_of(day: u32) -> bool {
+        !is_weekend(at_on(day, 12, 0), &zone())
+    }
+
+    #[test]
+    fn monday_to_friday_history_has_quiet_weekends() {
+        let z = zone();
+        let now = at(12, 0);
+        assert_eq!(quiet_weekends(&history(16, weekday_of), now, &z), Some(0.));
+        // A little weekend work still counts as quiet.
+        let mut light = history(16, weekday_of);
+        light.push(hour_of(at_on(24, 10, 0), 1_000_000));
+        let share = quiet_weekends(&light, now, &z).unwrap();
+        assert!(share > 0. && share < QUIET_WEEKEND);
+    }
+
+    #[test]
+    fn every_day_history_or_a_short_one_keeps_the_plain_pace() {
+        let z = zone();
+        let now = at(12, 0);
+        assert_eq!(quiet_weekends(&history(16, |_| true), now, &z), None);
+        // Five whole days, one weekend: too little to judge.
+        assert_eq!(quiet_weekends(&history(23, weekday_of), now, &z), None);
+        assert_eq!(quiet_weekends(&[], now, &z), None);
+    }
+
+    #[test]
+    fn quiet_weekends_dont_count_against_the_week() {
+        // Friday noon, four weekdays in with 40% left: 15% a day. Run on
+        // around the clock it runs out early Sunday; with quiet weekends
+        // only Friday afternoon and Monday morning are left to use, 15%.
+        let z = zone();
+        let now = at_on(30, 12, 0);
+        let w = weekly(40., at_on(26, 12, 0) + 7 * DAY);
+        let plain = Pace::of(&w, &[], now).unwrap();
+        assert!(plain.runs_out_at.is_some());
+        let pace = Pace::with_weekends(&w, &[], now, Some(0.), &z).unwrap();
+        assert!((pace.rate - 15.).abs() < 0.01);
+        assert_eq!(pace.runs_out_at, None);
+        assert!((pace.left_at_reset.unwrap() - 25.).abs() < 0.01);
+        assert_eq!(pace.weekends, Some(0.));
+        let meter = Meter::new(&w, &[], Some(0.), false, now, &z);
+        assert!(
+            meter
+                .tip
+                .contains("15% a day on weekdays, with quiet weekends"),
+            "{}",
+            meter.tip
+        );
+        // No quiet weekends: as before.
+        assert_eq!(Pace::with_weekends(&w, &[], now, None, &z), Some(plain));
+    }
+
+    #[test]
+    fn a_week_that_runs_short_runs_out_on_a_working_day() {
+        // Friday noon, three weekdays in with 25% left: 25% a day. Run on
+        // around the clock it's out Saturday noon; with quiet weekends
+        // Friday afternoon takes half of it and the rest lasts to Monday
+        // noon.
+        let z = zone();
+        let now = at_on(30, 12, 0);
+        let w = weekly(25., at_on(27, 12, 0) + 7 * DAY);
+        let plain = Pace::of(&w, &[], now).unwrap();
+        assert!((plain.runs_out_at.unwrap() - at_on(31, 12, 0)).abs() < 1000);
+        let pace = Pace::with_weekends(&w, &[], now, Some(0.), &z).unwrap();
+        assert!((pace.rate - 25.).abs() < 0.01);
+        assert!((pace.runs_out_at.unwrap() - (at_on(26, 12, 0) + 7 * DAY)).abs() < 1000);
+        assert_eq!(pace.left_at_reset, None);
+    }
+
+    #[test]
+    fn a_quiet_weekend_doesnt_make_the_week_look_slow() {
+        // Sunday evening: nothing gone since Saturday, so the last day's pace
+        // is zero and says it all goes unused. With quiet weekends that day
+        // says nothing; the week's three weekdays used 50%, and Monday and
+        // Tuesday will use about 33% more.
+        let z = zone();
+        let now = at_on(1, 20, 0) + 31 * DAY; // 1 Nov, a Sunday
+        let w = weekly(50., at_on(28, 0, 0) + 7 * DAY);
+        let samples = [Sample {
+            at: now - 23 * HOUR,
+            remaining: 50.,
+        }];
+        let plain = Pace::of(&w, &samples, now).unwrap();
+        assert!((plain.left_at_reset.unwrap() - 50.).abs() < 0.01);
+        let pace = Pace::with_weekends(&w, &samples, now, Some(0.), &z).unwrap();
+        assert!((pace.rate - 50. / 3.).abs() < 0.01);
+        assert!((pace.left_at_reset.unwrap() - 50. / 3.).abs() < 0.01);
     }
 
     #[test]
@@ -4499,7 +4756,7 @@ mod tests {
                 remaining: 30.,
             },
         ];
-        let meter = Meter::new(&w, &last_week, false, now, &z);
+        let meter = Meter::new(&w, &last_week, None, false, now, &z);
         assert_eq!(
             meter.verdict.as_ref().map(|v| v.text.as_str()),
             Some("Runs out Sun 12 pm, 1 day before it resets")
@@ -4521,7 +4778,7 @@ mod tests {
         assert_eq!(c.noons.first().map(|(_, d)| d.as_str()), Some("Fri"));
         assert_eq!(c.noons.len(), 10);
         // Old numbers draw no pace.
-        let stale = Meter::new(&w, &last_week, true, now, &z).week_chart(now, &z);
+        let stale = Meter::new(&w, &last_week, None, true, now, &z).week_chart(now, &z);
         assert!(stale.ahead.is_empty() && stale.runs_out.is_none());
     }
 

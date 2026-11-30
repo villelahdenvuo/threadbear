@@ -154,7 +154,10 @@ impl Threadbear {
                     let Ok(client) = this.read_with(cx, |t, _| t.client.clone()) else {
                         break;
                     };
-                    let res = call(client, "usage.stats", json!({ "days": 8 })).await;
+                    // Two weeks: the charts show one, and the second tells
+                    // whether a login keeps its weekends quiet
+                    // (`usage::quiet_weekends`).
+                    let res = call(client, "usage.stats", json!({ "days": 14 })).await;
                     let more = this.update(cx, |t, cx| {
                         match res {
                             Ok(v) => {
