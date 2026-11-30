@@ -804,6 +804,7 @@ fn day_pieces<Tz: TimeZone>(from: i64, to: i64, zone: &Tz) -> Vec<(i64, i64)> {
 /// Hours from `from` to `to`, with a weekend hour counting as `share` of one.
 fn weighted_hours<Tz: TimeZone>(from: i64, to: i64, share: f64, zone: &Tz) -> f64 {
     day_pieces(from, to, zone)
+        .into_iter()
         .map(|(a, b)| {
             let w = if is_weekend(a, zone) { share } else { 1. };
             w * (b - a) as f64 / HOUR as f64
