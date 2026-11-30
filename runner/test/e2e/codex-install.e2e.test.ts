@@ -18,7 +18,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { CliUpdates } from '../../src/updates/manager.ts';
 import { realClock } from '../../src/clock.ts';
 import { nullLogger } from '../../src/log.ts';
-import { testConfig } from '../helpers/fakes.ts';
+import { testConfig } from '../helpers/basics.ts';
 
 const OLD = process.env.TB_E2E_CODEX_OLD ?? '0.163.0';
 const NEW = process.env.TB_E2E_CODEX_NEW ?? '0.164.0';

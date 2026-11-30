@@ -10,7 +10,7 @@ import './private-home.ts';
 // as they were when the test process exits.
 import './git-timeout.ts';
 
-const SESSION_VAR =/^(CLAUDECODE$|CLAUDE_|ANTHROPIC_)/;
+const SESSION_VAR = /^(CLAUDECODE$|CLAUDE_|ANTHROPIC_)/;
 
 const saved: Record<string, string> = {};
 for (const [name, value] of Object.entries(process.env)) {

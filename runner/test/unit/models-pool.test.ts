@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { tmpDir, testConfig } from '../helpers/fakes.ts';
+import { tmpDir, testConfig } from '../helpers/basics.ts';
 import { FakeClock } from '../../src/clock.ts';
 import { ensureHome, readRunnerJson } from '../../src/config.ts';
 import { nullLogger } from '../../src/log.ts';

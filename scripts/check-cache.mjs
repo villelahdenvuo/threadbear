@@ -423,7 +423,12 @@ export function makeReader(root, tree) {
     for (const [first, segs] of joins(text)) {
       const s = segs.join('/');
       if (HERE.test(first.replace(/\s+/g, '')) && relative(s)) continue;
-      byPath(path.posix.normalize(s), true);
+      // From the app's code, a TypeScript module under src/ joined to some
+      // other folder is another copy's (release.ts's join(home, 'runner',
+      // 'releases', id, 'src', 'main.ts') checks a release is unpacked): read,
+      // not run. Run, it made every test that loads config.ts reach main.ts,
+      // and so the whole runner (mikecann/threadbear#138).
+      byPath(path.posix.normalize(s), testSide || !/(^|\/)src\/.+\.ts$/.test(s));
     }
     if (testSide || !MODULE.test(file)) {
       // A path after a variable, "${ROOT}/scripts/x.sh" or `${dir}/a/b.json`

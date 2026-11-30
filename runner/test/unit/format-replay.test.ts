@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { tmpDir } from '../helpers/fakes.ts';
+import { tmpDir } from '../helpers/basics.ts';
 import { capture, commit, makeBranch, makeRepo, sh, write } from '../helpers/worktrees-harness.ts';
 import { land } from '../../src/worktrees.ts';
 import { carryAcross, crossings, formatCommitsIn, mergeAcross, parseFormatList, TreeFormatter } from '../../src/format-replay.ts';

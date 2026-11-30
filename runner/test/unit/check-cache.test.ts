@@ -195,6 +195,30 @@ test("a type-only import isn't read: Node strips it before the test runs", () =>
   }
 });
 
+test("a runner module joined to another folder is that copy's: read, not followed into its imports", () => {
+  const root = tmp('elsewhere');
+  try {
+    const put = writer(root);
+    put('runner/src/main.ts', "import { big } from './big.ts';\nexport const main = big;\n");
+    put('runner/src/big.ts', 'export const big = 1;\n');
+    // release.ts's check that a release is unpacked (mikecann/threadbear#138).
+    put('runner/src/release.ts', "import path from 'node:path';\nexport const unpacked = (home: string, id: string) => path.join(home, 'runner', 'releases', id, 'src', 'main.ts');\n");
+    // A script the app starts from the checkout is still followed.
+    put('runner/src/update.ts', "import path from 'node:path';\nexport const deploy = (dir: string) => path.join(dir, 'runner', 'scripts', 'deploy.mjs');\n");
+    put('runner/scripts/deploy.mjs', "import { big } from '../src/big.ts';\nexport default big;\n");
+    put('runner/test/unit/r.test.ts', "import { unpacked } from '../../src/release.ts';\n");
+    put('runner/test/unit/u.test.ts', "import { deploy } from '../../src/update.ts';\n");
+    const files = ['test/unit/r.test.ts', 'test/unit/u.test.ts'];
+    const before = testKeys(root, treeOf(root), files) as Map<string, string>;
+    put('runner/src/big.ts', 'export const big = 2;\n');
+    const after = testKeys(root, treeOf(root), files) as Map<string, string>;
+    assert.equal(after.get('test/unit/r.test.ts'), before.get('test/unit/r.test.ts'));
+    assert.notEqual(after.get('test/unit/u.test.ts'), before.get('test/unit/u.test.ts'));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("in a fork, a test file that reads just what Mike's newest release has is skipped as passed there", () => {
   const root = tmp('release');
   const commit = (msg: string) => {
