@@ -2329,7 +2329,8 @@ fn paint_week(
             }
         }
     }
-    if let [from, to] = chart.ahead.as_slice() {
+    for pair in chart.ahead.windows(2) {
+        let [from, to] = pair else { continue };
         dashed_line(
             point(x_of(from.at), y_of(from.remaining)),
             point(x_of(to.at), y_of(to.remaining)),

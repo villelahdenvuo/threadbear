@@ -2035,19 +2035,36 @@ impl Meter {
         let pace = self.pace.filter(|_| reset.is_some());
         let ahead = pace
             .map(|p| {
-                vec![
+                let end = p.runs_out_at.map_or(
                     Sample {
-                        at: now,
-                        remaining: self.remaining,
+                        at: to,
+                        remaining: p.left_at_reset.unwrap_or(self.remaining),
                     },
-                    p.runs_out_at.map_or(
-                        Sample {
-                            at: to,
-                            remaining: p.left_at_reset.unwrap_or(self.remaining),
-                        },
-                        |at| Sample { at, remaining: 0. },
-                    ),
-                ]
+                    |at| Sample { at, remaining: 0. },
+                );
+                let mut line = vec![Sample {
+                    at: now,
+                    remaining: self.remaining,
+                }];
+                // With quiet weekends the line bends at each midnight: down
+                // on a weekday, flat (or nearly) across the weekend.
+                if let Some(share) = p.weekends {
+                    let per_hour = p.rate / 24.;
+                    let mut left = self.remaining;
+                    for (a, b) in day_pieces(now, end.at, zone) {
+                        if b >= end.at {
+                            break;
+                        }
+                        let w = if is_weekend(a, zone) { share } else { 1. };
+                        left = (left - per_hour * w * (b - a) as f64 / HOUR as f64).max(0.);
+                        line.push(Sample {
+                            at: b,
+                            remaining: left,
+                        });
+                    }
+                }
+                line.push(end);
+                line
             })
             .unwrap_or_default();
         WeekChart {
@@ -2076,6 +2093,7 @@ pub struct WeekChart {
     pub to: i64,
     pub runs: Vec<Vec<Sample>>,
     /// Now, then where this pace leads: empty without a pace or a reset.
+    /// With quiet weekends, a point at each midnight between, where it bends.
     pub ahead: Vec<Sample>,
     /// The pace runs out before the reset: the dashed line is orange.
     pub short: bool,
@@ -3660,6 +3678,34 @@ mod tests {
         );
         // No quiet weekends: as before.
         assert_eq!(Pace::with_weekends(&w, &[], now, None, &z), Some(plain));
+    }
+
+    #[test]
+    fn the_week_charts_line_stays_flat_over_a_quiet_weekend() {
+        // Friday noon, 40% left at 15% a weekday: down to 32.5% by
+        // midnight, flat through the weekend, 25% at Monday noon's reset.
+        let z = zone();
+        let now = at_on(30, 12, 0);
+        let w = weekly(40., at_on(26, 12, 0) + 7 * DAY);
+        let chart = Meter::new(&w, &[], Some(0.), false, now, &z).week_chart(now, &z);
+        let line: Vec<(i64, i64)> = chart
+            .ahead
+            .iter()
+            .map(|s| (s.at, (s.remaining * 10.).round() as i64))
+            .collect();
+        assert_eq!(
+            line,
+            vec![
+                (now, 400),
+                (at_on(31, 0, 0), 325),
+                (at_on(1, 0, 0) + 31 * DAY, 325),
+                (at_on(2, 0, 0) + 31 * DAY, 325),
+                (at_on(26, 12, 0) + 7 * DAY, 250),
+            ]
+        );
+        // Every day alike: a straight line, now to the reset.
+        let plain = Meter::new(&w, &[], None, false, now, &z).week_chart(now, &z);
+        assert_eq!(plain.ahead.len(), 2);
     }
 
     #[test]
