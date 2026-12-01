@@ -746,7 +746,10 @@ export function makeReader(root, tree) {
       if (HERE.test(first.replace(/\s+/g, '')) && relative(s)) continue;
       // In app code, statSync/existsSync(path.join(...)) inspects a path and
       // never imports or runs it (restart.ts checking <home>/runner/current/bin/tb).
-      byPath(path.posix.normalize(s), testSide || !statOnly);
+      // Nor does a TypeScript module under src/ joined to some other folder:
+      // it's another copy's (release.ts's join(home, 'runner', 'releases', id,
+      // 'src', 'main.ts')), read, not run (mikecann/threadbear#138).
+      byPath(path.posix.normalize(s), testSide || !(statOnly || /(^|\/)src\/.+\.ts$/.test(s)));
     }
     if (testSide || !MODULE.test(file)) {
       // A path after a variable, "${ROOT}/scripts/x.sh" or `${dir}/a/b.json`

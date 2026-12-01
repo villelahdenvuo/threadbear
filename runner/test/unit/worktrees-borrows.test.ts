@@ -11,7 +11,7 @@ import { cleanUpWorktree, land, landTargetFromGit, lockHolderCommand, makeWorktr
 import { RpcServer } from '../../src/rpc.ts';
 import { readToken } from '../../src/config.ts';
 import { nullLogger } from '../../src/log.ts';
-import { PATCH, addBorrowScript, capture, commit, harness, isLocked, makeBranch, makeRepo, notes, runTb, sh, threadWithWorktree, until, write } from '../helpers/worktrees-harness.ts';
+import { PATCH, addBorrowScript, capture, commit, harness, isLocked, makeBranch, makeRepo, notes, patchesLoaded, runTb, sh, threadWithWorktree, until, write } from '../helpers/worktrees-harness.ts';
 
 
 test('tb land outside a thread goes by git: the thread/ branch, main\'s checkout and the patch\'s check', async () => {
@@ -192,6 +192,7 @@ test("archiving waits for a patch action that's running in the worktree", async 
   const { id, w } = await threadWithWorktree(h, main);
   commit(w.path, { 'runner/b.ts': '2\n' }, 'Landed work');
   assert.equal(await land({ path: w.path, branch: w.branch, mainCheckout: main }, capture().opts), 0);
+  await patchesLoaded(h, id);
   const action = h.runner.runAction(id, 'checks.go');
   const threads = (h.runner as unknown as { threads: Map<string, { rt: { runningActions?: Set<unknown> } }> }).threads;
   await until(() => threads.get(id)?.rt.runningActions?.size === 1, 'the action to start');
@@ -208,6 +209,7 @@ test("an action never runs in a removed worktree's folder made again for someone
   const { id, w } = await threadWithWorktree(h, main);
   commit(w.path, { 'runner/b.ts': '2\n' }, 'Landed work');
   assert.equal(await land({ path: w.path, branch: w.branch, mainCheckout: main }, capture().opts), 0);
+  await patchesLoaded(h, id);
   h.runner.update({ threadId: id, archived: true });
   await until(() => notes(h, id).some((n) => n.startsWith('Removed')), 'the cleanup');
   sh(main, `git worktree add -q --detach ${w.path} main`);
