@@ -525,7 +525,12 @@ export function isStandardRuntimeBinary(file: string, home: string = os.homedir(
     allowedDirs.push(dirKey(path.join(h, '.bun', 'bin')), dirKey(path.join(h, '.deno', 'bin')), dirKey(path.join(h, '.volta', 'bin')));
     nvmRoots.push(dirKey(path.join(h, '.nvm', 'versions', 'node')));
   }
-  const inAllowed = (d: string) => allowedDirs.includes(d) || nvmRoots.some((n) => insideDirKey(d, n));
+  // Homebrew links /opt/homebrew/bin/bun to its keg, Cellar/bun/<version>/bin/bun:
+  // the keg's own bin under an allowed prefix, so a hook's hash holds across
+  // a brew upgrade as it does for the linked name.
+  const kegs = ['/opt/homebrew/Cellar', '/usr/local/Cellar', '/home/linuxbrew/.linuxbrew/Cellar'].map(dirKey);
+  const inKeg = (d: string) => kegs.some((k) => insideDirKey(d, k) && path.relative(k, d).split(path.sep).length === 3 && path.basename(d) === 'bin');
+  const inAllowed = (d: string) => allowedDirs.includes(d) || nvmRoots.some((n) => insideDirKey(d, n)) || inKeg(d);
   const dir = dirKey(path.dirname(file));
   const realDir = dirKey(path.dirname(real));
   // Standard package-manager CLIs (npm-cli.js, npx-cli.js, corepack) shipped
