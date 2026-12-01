@@ -575,7 +575,9 @@ function tempDirKeys(): string[] {
 
 // Whether a POSIX directory or file has unsafe ownership or write permissions
 // (world-writable, owned by another non-root user, or group-writable outside
-// the owner's own private group, root/wheel, or macOS Homebrew's admin group).
+// the owner's own private group, root/wheel, or macOS's admin group in the
+// places it owns: Homebrew's prefixes, /Library/Frameworks and /Applications,
+// where apps such as VS Code put the `code` command's folder).
 function unsafeStatReason(st: fs.Stats, label: string): string | undefined {
   if (IS_WINDOWS) return undefined;
   const realKey = dirKey(realOrNearest(label));
@@ -599,7 +601,8 @@ function unsafeStatReason(st: fs.Stats, label: string): string | undefined {
       (st.uid === 0 || (myUid !== undefined && st.uid === myUid)) &&
       (insideDirKey(realKey, dirKey('/opt/homebrew')) ||
         insideDirKey(realKey, dirKey('/usr/local')) ||
-        insideDirKey(realKey, dirKey('/Library/Frameworks')));
+        insideDirKey(realKey, dirKey('/Library/Frameworks')) ||
+        insideDirKey(realKey, dirKey('/Applications')));
     if (!ownPrivateGroup && !rootGroup && !macAdminDir && !ciToolCache) {
       return `contains group-writable path "${label}"`;
     }
