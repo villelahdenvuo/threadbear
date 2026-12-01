@@ -329,7 +329,10 @@ rest, and `tb <command> --help` explains one.
   cover changed from main (`--all` runs them anyway). The Swift app's part is
   under a minute with a warm `app/.build` and 5 to 10 minutes in a folder
   that has never built, so run it in the background. Nothing in it touches
-  the live runner. A failure prints what failed and keeps the logs; it says
+  the live runner. In `--quick`, the runner's unit tests stop at the first
+  file that fails and run it again alone: failed again, the step fails then;
+  passed (a load flake), the files that hadn't finished run on. Files that
+  failed last time run first. A failure prints what failed and keeps the logs; it says
   where, so delete them when you're done.
 - Where it runs: on a check host (`checkHosts` in runner.json: Tinker Desk,
   or the cloud box for a `--quick` run), never Mike's Mac, as three threads'

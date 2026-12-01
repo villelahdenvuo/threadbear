@@ -132,3 +132,34 @@ test('a test filter in NODE_OPTIONS stops it, rather than leaving files out', (t
   assert.equal(r.status, 2, r.stdout + r.stderr);
   assert.match(r.stderr, /NODE_OPTIONS/);
 });
+
+// tb land's check stops at the first file that fails (check.sh runs it
+// again alone, as a load flake passes there), rather than finishing the
+// rest: a 2 s failure was reported after 52 minutes (1 Dec 2026).
+test('--fail-fast stops at the first failing file and says which failed and which never finished', (t) => {
+  const f = files(t, { a: '', b: "throw new Error('b broke');", c: '', d: '' });
+  const report = path.join(f.dir, 'stopped.json');
+  const r = f.run(`--fail-fast=${report}`, 'test/*.test.mjs');
+  assert.equal(r.status, 1, r.out);
+  assert.deepEqual(r.log, ['a', 'b'], 'c and d never start');
+  const stopped = JSON.parse(fs.readFileSync(report, 'utf8'));
+  assert.deepEqual(stopped.failed.map((p: string) => path.basename(p)), ['b.test.mjs']);
+  assert.deepEqual(stopped.unfinished.map((p: string) => path.basename(p)).sort(), ['b.test.mjs', 'c.test.mjs', 'd.test.mjs']);
+  // Nothing failed: no report, and every file ran.
+  fs.rmSync(report);
+  const ok = f.run(`--fail-fast=${report}`, 'test/a.test.mjs', 'test/c.test.mjs');
+  assert.equal(ok.status, 0, ok.out);
+  assert.ok(!fs.existsSync(report));
+});
+
+test('a file that failed in the last run goes first in the next, before the longest', (t) => {
+  const f = files(t, { a: '', b: "if (!process.env.FIXED) throw new Error('b broke');", c: '' });
+  const times = path.join(f.dir, 'times');
+  fs.writeFileSync(times, '900 test/a.test.mjs\n5 test/b.test.mjs\n10 test/c.test.mjs\n');
+  assert.equal(f.run(`--times=${times}`, 'test/*.test.mjs').status, 1);
+  const r = spawnSync(process.execPath, [DRIVER, '--test-concurrency=1', `--times=${times}`, 'test/a.test.mjs', 'test/b.test.mjs', 'test/c.test.mjs'], { cwd: f.dir, encoding: 'utf8', timeout: 60_000, env: { ...process.env, FIXED: '1' } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(fs.readFileSync(path.join(f.dir, 'log'), 'utf8').trim().split('\n').at(-3), 'b');
+  // Passed now: no longer put first.
+  assert.equal(fs.readFileSync(`${times}.failed`, 'utf8').trim(), '');
+});

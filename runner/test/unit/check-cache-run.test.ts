@@ -132,6 +132,8 @@ test('check.sh skips what passed with the same inputs, says so, and runs what ch
     c.put('runner/test/unit/bad.test.ts', FAILS);
     const bad = run(c);
     assert.equal(bad.status, 1, bad.out);
+    // tb land's check stops there, once it fails again alone.
+    assert.match(line(bad.out, 'runner unit tests'), /^FAIL .*stopped at the first failure, which failed again alone/, bad.out);
     c.put('runner/test/unit/bad.test.ts', PASSES);
     const fixed = run(c);
     assert.equal(fixed.status, 0, fixed.out);

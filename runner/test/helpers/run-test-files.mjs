@@ -24,7 +24,12 @@
 //   --test-reporter=<name or path> --test-reporter-destination=<stdout,
 //       stderr or a file>, in pairs, as many as wanted
 //   --test-timeout=<ms>  --test-force-exit  --test-concurrency=<n>
-//   --times=<file>       read for the order, written with this run's times
+//   --times=<file>       read for the order, written with this run's times;
+//       <file>.failed keeps the files that failed, which go first next time
+//   --fail-fast=<file>   stop at the first file that fails, and write
+//       {"failed": [...], "unfinished": [...]} there (whole paths): check.sh
+//       runs the failed one again alone, as a load flake passes there, and
+//       the unfinished ones after it if so. Nothing failed: no file.
 // The files are paths from runner/, or globs, as node takes them. It
 // exits 1 when a test failed, as node does. Plain .mjs so node loads it
 // without a loader.
@@ -44,6 +49,7 @@ let timeout;
 let forceExit = false;
 let concurrency = true;
 let times;
+let failFast;
 for (const arg of process.argv.slice(2)) {
   const [flag, value] = arg.startsWith('--') ? [arg.split('=')[0], arg.slice(arg.indexOf('=') + 1)] : ['', arg];
   if (flag === '--test-reporter') reporters.push(value);
@@ -53,6 +59,7 @@ for (const arg of process.argv.slice(2)) {
   else if (flag === '--test-force-exit' && !arg.includes('=')) forceExit = true;
   else if (flag === '--test-concurrency') concurrency = Number(value);
   else if (flag === '--times') times = value;
+  else if (flag === '--fail-fast' && arg.includes('=')) failFast = value;
   else if (flag === '') patterns.push(value);
   else {
     console.error(`run-test-files.mjs: unknown option ${arg}`);
@@ -101,6 +108,9 @@ const real = (p) => {
 };
 const key = (f) => path.relative(real(process.cwd()), real(path.resolve(f))).split(path.sep).join('/');
 const took = new Map();
+// Files that failed last time, first of all: after a fix, the check that
+// lands it hears about that file within minutes, not at the end.
+const failedBefore = new Set();
 if (times) {
   try {
     for (const line of fs.readFileSync(times, 'utf8').split('\n')) {
@@ -110,8 +120,13 @@ if (times) {
   } catch {
     // none yet
   }
+  try {
+    for (const line of fs.readFileSync(`${times}.failed`, 'utf8').split('\n')) if (line) failedBefore.add(line);
+  } catch {
+    // none
+  }
 }
-const order = files.map((f, i) => [f, took.get(key(f)) ?? Infinity, i]);
+const order = files.map((f, i) => [f, failedBefore.has(key(f)) ? Infinity : took.get(key(f)) ?? Number.MAX_VALUE, i]);
 order.sort((a, b) => b[1] - a[1] || a[2] - b[2]);
 
 // How many files at once, with no --test-concurrency: node's one fewer than
@@ -177,12 +192,46 @@ stream.setMaxListeners(50);
 stream.on('test:summary', (data) => {
   if (!data.success && !stopped.signal.aborted) process.exitCode = 1;
 });
-for (const [reporter, to] of loaded) compose(stream, reporter).pipe(to);
-
 // Each file's own time: the events node sends for the file itself (its
 // process), told apart as progress-reporter.mjs does.
 const fileItself = (d) => d.nesting === 0 && d.entryFile === undefined && (d.line ?? 1) === 1 && (d.column ?? 1) === 1
   && typeof d.file === 'string' && d.name !== undefined && String(d.file).split(path.sep).join('/').endsWith(String(d.name).split(path.sep).join('/'));
+// Which files passed and failed, before any stop: once stopped, the files
+// still running report their cancelled tests as failures too.
+const passedFiles = new Set();
+const failedFiles = new Set();
+let failedFast = false;
+// (A file's own result comes only as test:complete; its tests' as
+// test:pass and test:fail too.)
+stream.on('test:complete', (d) => {
+  if (fileItself(d) && d.details?.passed && !stopped.signal.aborted) passedFiles.add(d.file);
+});
+stream.on('test:fail', (d) => {
+  if (!d.file || stopped.signal.aborted) return;
+  failedFiles.add(d.file);
+  if (failFast) {
+    failedFast = true;
+    process.exitCode = 1;
+    stopped.abort();
+  }
+});
+process.on('exit', () => {
+  if (failFast && failedFast) {
+    const unfinished = order.map(([f]) => path.resolve(f)).filter((f) => ![...passedFiles].some((p) => real(p) === real(f)));
+    fs.writeFileSync(failFast, JSON.stringify({ failed: [...failedFiles], unfinished }) + '\n');
+  }
+  if (times) {
+    const now = new Set([...failedBefore].filter((f) => ![...passedFiles].some((p) => key(p) === f)));
+    for (const f of failedFiles) now.add(key(f));
+    try {
+      fs.writeFileSync(`${times}.failed`, [...now].map((f) => `${f}\n`).join(''));
+    } catch {
+      // the order only
+    }
+  }
+});
+for (const [reporter, to] of loaded) compose(stream, reporter).pipe(to);
+
 if (times) {
   stream.on('test:complete', (d) => {
     if (fileItself(d) && d.details?.duration_ms >= 0) took.set(key(d.file), Math.round(d.details.duration_ms));

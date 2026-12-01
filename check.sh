@@ -696,16 +696,65 @@ runner_unit_tests() {
   elif [ -n "$PASSES" ]; then
     times=(--times="$PASSES/test-times")
   fi
-  if unit_tests "$log" "${run[@]}" --test-reporter-destination=stdout \
-      --test-reporter=./test/helpers/failed-files-reporter.mjs --test-reporter-destination="$list" \
-      ${record[@]+"${record[@]}"} ${UNIT_PROGRESS[@]+"${UNIT_PROGRESS[@]}"} ${times[@]+"${times[@]}"} "${targets[@]}"; then
-    printf 'ok    %-20s %4ss%s\n' "$name" "$((SECONDS - start))" "$note"
-    record_test_passes "$passed"
-    return
+  # tb land's check (--quick) stops at the first file that fails, rather
+  # than finishing the rest: a 2 s failure was reported after 52 minutes
+  # (1 Dec 2026). That file runs again alone, as below: failed again, the
+  # step fails there; passed (a test that fails only under load, about one
+  # check in three), the files that hadn't finished run on. After three
+  # of those it runs the rest to the end.
+  local fast=() stop="$LOGS/runner-unit-tests.stopped.json" round=0 again_log
+  # The line tb land reads a flaky step from (worktrees.ts), with the tests
+  # that failed the first time, once each.
+  unit_flakes() {
+    printf 'ok    %-20s %4ss%s  (stopped early, and passed on a second run of the files that failed:)\n' "$name" "$((SECONDS - start))" "$note"
+    cat "$LOGS"/runner-unit-tests.round-*.log | sed -E $'s/\x1b\\[[0-9;]*[A-Za-z]//g' | grep -E '^[[:space:]]*✖ ' | grep -v '✖ failing tests:' | sed -E 's/^[[:space:]]*/        /' | sort -u | head -n 12
+  }
+  if [ "$QUICK" = 1 ] && [ "${run[1]}" = ./test/helpers/run-test-files.mjs ] && grep -q -- '--fail-fast' "$dir/test/helpers/run-test-files.mjs"; then
+    fast=(--fail-fast="$stop")
   fi
-  # Each file that passed counts, though the step failed: the next check
-  # runs just the ones that failed (and whatever changed since).
-  record_test_passes "$passed"
+  while :; do
+    rm -f "$stop"
+    if unit_tests "$log" "${run[@]}" --test-reporter-destination=stdout \
+        --test-reporter=./test/helpers/failed-files-reporter.mjs --test-reporter-destination="$list" \
+        ${record[@]+"${record[@]}"} ${UNIT_PROGRESS[@]+"${UNIT_PROGRESS[@]}"} ${times[@]+"${times[@]}"} ${fast[@]+"${fast[@]}"} "${targets[@]}"; then
+      record_test_passes "$passed"
+      if [ "$round" -gt 0 ]; then
+        unit_flakes
+      else
+        printf 'ok    %-20s %4ss%s\n' "$name" "$((SECONDS - start))" "$note"
+      fi
+      return
+    fi
+    # Each file that passed counts, though the step failed: the next check
+    # runs just the ones that failed (and whatever changed since).
+    record_test_passes "$passed"
+    [ "${#fast[@]}" -gt 0 ] && [ -s "$stop" ] || break
+    local failed_now=() unfinished=() line
+    while IFS= read -r line; do [ -n "$line" ] && failed_now+=("$line"); done < <("$NODE" -e 'for (const f of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).failed) console.log(f)' "$stop")
+    while IFS= read -r line; do [ -n "$line" ] && unfinished+=("$line"); done < <("$NODE" -e 'const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); for (const f of s.unfinished) if (!s.failed.includes(f)) console.log(f)' "$stop")
+    [ "${#failed_now[@]}" -ge 1 ] || break
+    round=$((round + 1))
+    cp "$log" "$LOGS/runner-unit-tests.round-$round.log"
+    again_log="$LOGS/runner-unit-tests-alone-$round.log"
+    local alone=()
+    [ "${#record[@]}" = 0 ] || alone=(--test-reporter=./test/helpers/passed-files-reporter.mjs --test-reporter-destination="$passed.alone")
+    if ! unit_tests "$again_log" "${run[@]}" --test-reporter-destination=stdout --test-concurrency=1 \
+        ${alone[@]+"${alone[@]}"} ${UNIT_PROGRESS[@]+"${UNIT_PROGRESS[@]}"} "${failed_now[@]}"; then
+      local real rel=() f
+      real="$(cd "$dir" && pwd -P)"
+      for f in "${failed_now[@]}"; do f="${f#"$dir"/}"; rel+=("${f#"$real"/}"); done
+      UNIT_FAILED_FILES="${rel[*]}"
+      if ! plain "$UNIT_FAILED_FILES" '^test/unit/[A-Za-z0-9._/-]+( test/unit/[A-Za-z0-9._/-]+)*$'; then UNIT_FAILED_FILES=""; fi
+      printf 'FAIL  %-20s %4ss  %s (stopped at the first failure, which failed again alone; %s files not run; the run: %s)\n' "$name" "$((SECONDS - start))" "$again_log" "${#unfinished[@]}" "$LOGS/runner-unit-tests.round-$round.log"
+      FAILED="$FAILED$name|$again_log
+"
+      return
+    fi
+    record_test_passes "$passed.alone"
+    [ "${#unfinished[@]}" -gt 0 ] || { unit_flakes; return; }
+    targets=("${unfinished[@]}")
+    [ "$round" -lt 3 ] || fast=()
+  done
   local files=()
   [ -f "$list" ] && while IFS= read -r f; do [ -n "$f" ] && files+=("$f"); done <"$list"
   # For the --only line a failed run ends with: the files, when they're few
