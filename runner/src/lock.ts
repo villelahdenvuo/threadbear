@@ -63,6 +63,13 @@ export function acquireLock(runDir: string, name = 'runner.pid'): Lock | { heldB
 
 type Holder = { pid: number; lstart?: string } & Started;
 
+// Read-only check for whether a live holder currently owns `name` in `runDir`
+// (e.g. a runner starting up and loading threads before it binds its port).
+export function isLockHeld(runDir: string, name = 'runner.pid'): boolean {
+  const holder = readHolder(path.join(runDir, name));
+  return holder !== null && holderAlive(holder);
+}
+
 function readRaw(file: string): string | undefined {
   try {
     return fs.readFileSync(file, 'utf8');

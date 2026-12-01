@@ -188,6 +188,27 @@ fun SettingsScreen(back: () -> Unit, runnerOrder: () -> Unit) {
                     }
                 }
             }
+            Group("Appearance") {
+                val accent = model.accentChoice
+                com.mikerosoft.threadbear.kit.AccentChoice.entries.forEach { choice ->
+                    Row(
+                        Modifier.fillMaxWidth().selectable(selected = choice == accent, role = Role.RadioButton) { model.chooseAccent(choice) }
+                            .heightIn(min = 48.dp).padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.foundation.layout.Box(
+                            Modifier.size(14.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(androidx.compose.ui.graphics.Color(choice.rgb ?: 0xFF0A84FF)),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(choice.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        RadioButton(
+                            selected = choice == accent, onClick = null,
+                            colors = RadioButtonDefaults.colors(selectedColor = LocalSignals.current.accent),
+                        )
+                    }
+                }
+            }
             // For a phone push can't reach (a fork's own build): Android wakes the
             // app about every 15 minutes to look (ThreadCheckJob).
             var checking by remember { mutableStateOf(com.mikerosoft.threadbear.android.ThreadChecks.on(context)) }

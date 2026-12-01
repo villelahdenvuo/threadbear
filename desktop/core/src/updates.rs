@@ -438,8 +438,8 @@ pub struct AppSide {
     /// How long that wait is (runner.json's `updateQuietMinutes`).
     pub quiet_minutes: u32,
     pub failed: bool,
-    /// The failed build's last words from its log ("cargo: command not
-    /// found"), said in the panel so nobody has to open the log to know.
+    /// The failed build's own words for why (`app_update::failure_reason`),
+    /// said in the panel so nobody has to open the log to know.
     pub failed_reason: Option<String>,
     /// The GPUI app's build found no Mac to build on, and tries again at its
     /// next look (the Swift app builds where it is, so never).
@@ -612,13 +612,13 @@ pub fn icon_tooltip(app: &AppSide, runner: Option<&RunnerUpdates>, clis: &[CliSt
 /// waits on his Reinstall now, or whose reinstall failed,
 /// a release of his to bring in (they only come in when he says), a
 /// machine that isn't following GitHub's main, or an installed GPUI app that
-/// can't follow main until it's installed again, or whose last build failed.
+/// can't follow main until it's installed again or whose last build failed.
 /// Anything else sorts itself out, so it gets the grey dot (27 Oct, Mike:
 /// "the blue dot usually indicates there's something for me to action").
 /// The app's failed build doesn't: it isn't tried again until main moves,
 /// and on 20 Nov 2026 Ville's app failed every build for a day on a missing
-/// cargo with nothing to say so but a grey dot (Ville: "just an update that
-/// never arrives and leaves me wondering").
+/// cargo with nothing to say so but a grey dot ("just an update that never
+/// arrives and leaves me wondering"). Not while another build is on its way.
 pub fn needs_you(app: &AppSide, runner: Option<&RunnerUpdates>) -> bool {
     (app.failed && !app.is_pending())
         || app.not_following.is_some()
@@ -1162,10 +1162,7 @@ pub fn popover_line(a: &AppSide) -> String {
         return "Building the app's next version.".to_owned();
     }
     if a.failed {
-        return a.failed_reason.as_ref().map_or_else(
-            || "The app's last build failed.".to_owned(),
-            |why| format!("The app's last build failed: {why}"),
-        );
+        return "The app's last build failed.".to_owned();
     }
     app_line(a)
 }
@@ -1584,11 +1581,41 @@ pub fn dump_line(cli: &CliStatus) -> String {
     line
 }
 
+/// Whether this copy follows Mike's releases, and the release's checkout on
+/// a fork, from `updates` as hello or a `runner.updates` carries it. Read
+/// from both: a runner sends no `upstream` until its first check has
+/// started, which can be after hello.
+pub fn upstream_following(updates: &Value) -> (bool, Option<String>) {
+    let upstream = &updates["upstream"];
+    (
+        upstream["state"].as_str().is_some_and(|s| s != "off"),
+        upstream["checkout"]
+            .as_str()
+            .filter(|c| !c.is_empty())
+            .map(str::to_owned),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use chrono::{FixedOffset, Local};
     use serde_json::json;
+
+    #[test]
+    fn upstream_following_reads_a_later_update_as_well_as_hello() {
+        assert_eq!(upstream_following(&json!({})), (false, None));
+        assert_eq!(
+            upstream_following(&json!({ "upstream": { "state": "off" } })),
+            (false, None)
+        );
+        assert_eq!(
+            upstream_following(
+                &json!({ "upstream": { "state": "available", "checkout": "/x/threadbear" } })
+            ),
+            (true, Some("/x/threadbear".to_owned()))
+        );
+    }
 
     #[test]
     fn swift_changes_from_a_fork() {
@@ -1807,6 +1834,41 @@ mod tests {
         assert_eq!(
             managed_line(&antigravity),
             Some("Has no updater, so install new versions yourself")
+        );
+    }
+
+    // A failed app build isn't tried again until main moves, so it wants
+    // whoever runs the app, and says why (20 Nov 2026).
+    #[test]
+    fn a_failed_app_build_wants_you_and_says_why() {
+        let failed = AppSide {
+            failed: true,
+            failed_reason: Some("cargo: command not found".into()),
+            ..Default::default()
+        };
+        assert!(needs_you(&failed, None));
+        assert_eq!(
+            app_line(&failed),
+            "The app's last build from main failed: cargo: command not found"
+        );
+        // The popover stays a line; the panel says why.
+        assert_eq!(popover_line(&failed), "The app's last build failed.");
+        let building_again = AppSide {
+            building: true,
+            ..failed
+        };
+        assert!(
+            !needs_you(&building_again, None),
+            "not while the next build runs"
+        );
+        assert_eq!(app_line(&building_again), "Building the app from main.");
+        let unexplained = AppSide {
+            failed: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            app_line(&unexplained),
+            "The app's last build from main failed. The log says why."
         );
     }
 
@@ -2070,38 +2132,6 @@ mod tests {
         assert_eq!(
             app_line(&waiting),
             "The app has a new version on main, waiting for a Mac to build it on."
-        );
-    }
-
-    // A failed app build isn't tried again until main moves: it wants
-    // whoever runs the app, and says why (20 Nov 2026).
-    #[test]
-    fn a_failed_app_build_wants_you_and_says_why() {
-        let failed = AppSide {
-            failed: true,
-            failed_reason: Some("cargo: command not found".into()),
-            ..Default::default()
-        };
-        assert!(needs_you(&failed, None));
-        assert_eq!(
-            app_line(&failed),
-            "The app's last build from main failed: cargo: command not found"
-        );
-        let building_again = AppSide {
-            building: true,
-            ..failed
-        };
-        assert!(
-            !needs_you(&building_again, None),
-            "not while the next build runs"
-        );
-        let unexplained = AppSide {
-            failed: true,
-            ..Default::default()
-        };
-        assert_eq!(
-            app_line(&unexplained),
-            "The app's last build from main failed. The log says why."
         );
     }
 
