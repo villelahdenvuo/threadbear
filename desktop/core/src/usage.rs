@@ -4900,7 +4900,7 @@ mod tests {
         let z = zone();
         let now = at(12, 0);
         let w = weekly(50., now + 26_000 * DAY);
-        let c = Meter::new(&w, &[], false, now, &z).week_chart(now, &z);
+        let c = Meter::new(&w, &[], None, false, now, &z).week_chart(now, &z);
         assert!(c.to <= now + 4 * WEEK);
         assert!(c.midnights.len() <= 40, "{}", c.midnights.len());
         assert!(c.noons.len() <= 40, "{}", c.noons.len());

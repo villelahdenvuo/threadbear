@@ -17,7 +17,7 @@
 // Trust itself is kept with the patches' (patch-trust.ts), per folder,
 // under the same folder key, so a worktree counts as its main checkout.
 import fs, { digestOf } from './trusted-fs.ts';
-import type { Dirent } from 'node:fs';
+import type { Dirent, FSWatcher } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { followOptions } from './module-scan.ts';
@@ -762,7 +762,7 @@ function walkForSkills(root: string, self: boolean, depth = 0): { files: string[
 // checked by its time. Not kept: what went through a link (the watch
 // can't see past it) or had a problem.
 type Listed = { files: string[]; problem?: string };
-const watched = new Map<string, { listed: Listed; index?: number; watcher: fs.FSWatcher }>();
+const watched = new Map<string, { listed: Listed; index?: number; watcher: FSWatcher }>();
 const MAX_WATCHED = 500;
 
 function watchedNestedSkills(dir: string, depth: number): Listed {
@@ -771,7 +771,7 @@ function watchedNestedSkills(dir: string, depth: number): Listed {
   if (hit && hit.index === indexTime(dir)) return hit.listed;
   if (hit) forget(key);
   let changed = false;
-  let watcher: fs.FSWatcher | undefined;
+  let watcher: FSWatcher | undefined;
   try {
     watcher = fs.watch(dir, { recursive: true, persistent: false }, (_event, name) => {
       // git's own churn, which says nothing of the files.
