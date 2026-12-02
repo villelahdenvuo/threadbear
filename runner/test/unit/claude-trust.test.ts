@@ -28,7 +28,10 @@ function hooked(folder: string, extra: Record<string, unknown> = {}): { settings
 
 const sha = (file: string) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
-const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { stdio: 'pipe' }).toString();
+// No auto maintenance: a commit starts it detached, and on a busy Mac it can
+// write .git/objects after a look was taken, so the look ahead fails.
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', cwd, ...args], { stdio: 'pipe' }).toString();
 
 test('settings with nothing that runs a command ask nothing; hooks, a status line, a key helper, env or an .mcp.json server do', () => {
   const home = tmpDir();
