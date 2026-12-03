@@ -28,7 +28,7 @@ export const TOOLING_TESTS = [
   'upstream-releases', 'upstream-limits', 'upstream-refs', // 190, 170, 165 s
   'check-remote-room', 'check-remote-room-failures', 'check-remote-drops', 'check-remote-copies', 'check-remote-line', // 187, 153, 103, 96, 85 s
   'worktrees-landing', 'worktrees-cleanup', 'worktrees-spares', // 165, 105, 56 s
-  'perf-swift', 'box-save', 'stage-update-hosts', 'tb-dev', 'sync-main', 'borrows', // 101, 92, 84, 73, 70, 66 s
+  'box-save', 'stage-update-hosts', 'tb-dev', 'sync-main', 'borrows', // 92, 84, 73, 70, 66 s
 ].map((n) => `test/unit/${n}.test.ts`);
 
 // Anything the tests run as a program: a change there runs them all.
