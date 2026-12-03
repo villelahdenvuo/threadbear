@@ -26,10 +26,11 @@
 //   --test-timeout=<ms>  --test-force-exit  --test-concurrency=<n>
 //   --times=<file>       read for the order, written with this run's times;
 //       <file>.failed keeps the files that failed, which go first next time
-//   --fail-fast=<file>   stop at the first file that fails, and write
-//       {"failed": [...], "unfinished": [...]} there (whole paths): check.sh
-//       runs the failed one again alone, as a load flake passes there, and
-//       the unfinished ones after it if so. Nothing failed: no file.
+//   --fail-fast=<file>   stop at the first file with a failing test, and
+//       write {"failed", "tests", "unfinished"} there: the file(s), the
+//       tests that failed, and the files that hadn't passed when it stopped
+//       (paths from here). Nothing failed: no file. check.sh's --quick runs
+//       the failed file again alone, and the rest after it if it passes.
 // The files are paths from runner/, or globs, as node takes them. It
 // exits 1 when a test failed, as node does. Plain .mjs so node loads it
 // without a loader.
@@ -59,7 +60,7 @@ for (const arg of process.argv.slice(2)) {
   else if (flag === '--test-force-exit' && !arg.includes('=')) forceExit = true;
   else if (flag === '--test-concurrency') concurrency = Number(value);
   else if (flag === '--times') times = value;
-  else if (flag === '--fail-fast' && arg.includes('=')) failFast = value;
+  else if (flag === '--fail-fast' && arg.includes('=') && value) failFast = value;
   else if (flag === '') patterns.push(value);
   else {
     console.error(`run-test-files.mjs: unknown option ${arg}`);
@@ -108,8 +109,9 @@ const real = (p) => {
 };
 const key = (f) => path.relative(real(process.cwd()), real(path.resolve(f))).split(path.sep).join('/');
 const took = new Map();
-// Files that failed last time, first of all: after a fix, the check that
-// lands it hears about that file within minutes, not at the end.
+// And before all of those, the files that failed last time (<times>.failed):
+// after a fix, the check that lands it hears about that file in minutes,
+// and with --fail-fast one still broken stops the run at once.
 const failedBefore = new Set();
 if (times) {
   try {
@@ -123,11 +125,11 @@ if (times) {
   try {
     for (const line of fs.readFileSync(`${times}.failed`, 'utf8').split('\n')) if (line) failedBefore.add(line);
   } catch {
-    // none
+    // none failed
   }
 }
-const order = files.map((f, i) => [f, failedBefore.has(key(f)) ? Infinity : took.get(key(f)) ?? Number.MAX_VALUE, i]);
-order.sort((a, b) => b[1] - a[1] || a[2] - b[2]);
+const order = files.map((f, i) => [f, failedBefore.has(key(f)) ? 1 : 0, took.get(key(f)) ?? Infinity, i]);
+order.sort((a, b) => b[1] - a[1] || b[2] - a[2] || a[3] - b[3]);
 
 // How many files at once, with no --test-concurrency: node's one fewer than
 // the cores, except on a machine with 12 or more, where half as many again
@@ -192,59 +194,64 @@ stream.setMaxListeners(50);
 stream.on('test:summary', (data) => {
   if (!data.success && !stopped.signal.aborted) process.exitCode = 1;
 });
+for (const [reporter, to] of loaded) compose(stream, reporter).pipe(to);
+
 // Each file's own time: the events node sends for the file itself (its
 // process), told apart as progress-reporter.mjs does.
 const fileItself = (d) => d.nesting === 0 && d.entryFile === undefined && (d.line ?? 1) === 1 && (d.column ?? 1) === 1
   && typeof d.file === 'string' && d.name !== undefined && String(d.file).split(path.sep).join('/').endsWith(String(d.name).split(path.sep).join('/'));
-// Which files passed and failed, before any stop: once stopped, the files
-// still running report their cancelled tests as failures too.
+
+// Which files passed and failed, and which tests failed, up to a stop: once
+// stopped, the files still running report their cancelled tests as failures
+// too, and their part-run times. A failing todo isn't a failure (node's own
+// summary leaves it out too).
 const passedFiles = new Set();
 const failedFiles = new Set();
-let failedFast = false;
-// (A file's own result comes only as test:complete; its tests' as
-// test:pass and test:fail too.)
+const failedTests = [];
 stream.on('test:complete', (d) => {
-  if (fileItself(d) && d.details?.passed && !stopped.signal.aborted) passedFiles.add(d.file);
+  if (fileItself(d) && d.details?.passed && !stopped.signal.aborted) passedFiles.add(key(d.file));
 });
 stream.on('test:fail', (d) => {
-  if (!d.file || stopped.signal.aborted) return;
-  failedFiles.add(d.file);
-  if (failFast) {
-    failedFast = true;
-    process.exitCode = 1;
-    stopped.abort();
-  }
+  if (typeof d.file !== 'string' || d.todo !== undefined || stopped.signal.aborted) return;
+  // A test a helper defines has the helper as its file, and the test file
+  // that imported it as entryFile: it's the test file that runs again.
+  failedFiles.add(key(d.entryFile ?? d.file));
+  if (!fileItself(d) && !failedTests.includes(d.name)) failedTests.push(d.name);
+  if (!failFast) return;
+  process.exitCode = 1;
+  // Never longer than 10 s, as for a signal: the reporters are cut short
+  // rather than the check waiting on them.
+  setTimeout(() => process.exit(1), 10_000).unref();
+  // After this event's other listeners (the reporters) have it.
+  queueMicrotask(() => stopped.abort());
 });
 process.on('exit', () => {
-  if (failFast && failedFast) {
-    const unfinished = order.map(([f]) => path.resolve(f)).filter((f) => ![...passedFiles].some((p) => real(p) === real(f)));
-    fs.writeFileSync(failFast, JSON.stringify({ failed: [...failedFiles], unfinished }) + '\n');
-  }
-  if (times) {
-    const now = new Set([...failedBefore].filter((f) => ![...passedFiles].some((p) => key(p) === f)));
-    for (const f of failedFiles) now.add(key(f));
+  if (failFast && failedFiles.size > 0) {
+    const unfinished = order.map(([f]) => key(f)).filter((f) => !passedFiles.has(f) && !failedFiles.has(f));
     try {
-      fs.writeFileSync(`${times}.failed`, [...now].map((f) => `${f}\n`).join(''));
-    } catch {
-      // the order only
+      fs.writeFileSync(failFast, `${JSON.stringify({ failed: [...failedFiles], tests: failedTests, unfinished })}\n`);
+    } catch (e) {
+      console.error(`run-test-files.mjs: could not write ${failFast}: ${e.message}`);
+      process.exitCode = 1;
     }
   }
-});
-for (const [reporter, to] of loaded) compose(stream, reporter).pipe(to);
-
-if (times) {
-  stream.on('test:complete', (d) => {
-    if (fileItself(d) && d.details?.duration_ms >= 0) took.set(key(d.file), Math.round(d.details.duration_ms));
-  });
-  process.on('exit', () => {
-    // A file that's gone keeps its line: harmless, as only the files a run
-    // is given are looked up.
-    const tmp = `${times}.${process.pid}`;
+  if (!times) return;
+  // A file that's gone keeps its line: harmless, as only the files a run
+  // is given are looked up.
+  const failedNow = [...failedBefore].filter((f) => !passedFiles.has(f));
+  for (const f of failedFiles) if (!failedNow.includes(f)) failedNow.push(f);
+  for (const [to, text] of [[times, [...took].map(([f, ms]) => `${ms} ${f}\n`).join('')], [`${times}.failed`, failedNow.map((f) => `${f}\n`).join('')]]) {
+    const tmp = `${to}.${process.pid}`;
     try {
-      fs.writeFileSync(tmp, [...took].map(([f, ms]) => `${ms} ${f}`).join('\n') + '\n');
-      fs.renameSync(tmp, times);
+      fs.writeFileSync(tmp, text);
+      fs.renameSync(tmp, to);
     } catch {
       try { fs.rmSync(tmp, { force: true }); } catch {}
     }
+  }
+});
+if (times) {
+  stream.on('test:complete', (d) => {
+    if (fileItself(d) && d.details?.duration_ms >= 0 && !stopped.signal.aborted) took.set(key(d.file), Math.round(d.details.duration_ms));
   });
 }

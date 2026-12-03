@@ -106,6 +106,7 @@ mod page_data;
 mod pane_cache;
 mod pane_store;
 mod panel_layouts;
+mod panel_pins;
 mod patch_icons;
 mod patches;
 mod pinned_panels;
