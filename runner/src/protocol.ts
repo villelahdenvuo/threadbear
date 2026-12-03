@@ -744,7 +744,7 @@ export type PlanEntry = { text: string; status: 'pending' | 'in_progress' | 'com
 
 export type ApprovalOption = 'allow' | 'allowAlways' | 'deny';
 
-// What made a card ask (docs/protocol/threads.md, "Why a card asks"): Auto's
+// What made a card ask (docs/protocol/events.md, "Why a card asks"): Auto's
 // classifier, Claude Code's own safety check, a file that runs as code, a
 // patch Threadbear can't follow, that check failing, a permission rule, a
 // hook, Ask mode, a tool Threadbear always asks about, an MCP tool, or the

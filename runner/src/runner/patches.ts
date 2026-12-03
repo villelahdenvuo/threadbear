@@ -499,7 +499,7 @@ export const patchesPart = {
   },
 
   // Why an edit of `file` asks as code, for the card's reason line
-  // (docs/protocol/threads.md, "Why a card asks"), or undefined when it doesn't.
+  // (docs/protocol/events.md, "Why a card asks"), or undefined when it doesn't.
   codeWriteWhy(this: Runner, rec: ThreadRecord, file: string): CodeWriteWhy | undefined {
     const c = this.checkCodeWrite(rec, file);
     if (!c.kind) return undefined;

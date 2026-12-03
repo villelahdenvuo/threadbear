@@ -1214,7 +1214,7 @@ class ClaudeSession implements AgentSession {
     if (card.tooLong) return { behavior: 'deny', message: tooLongForCard(card.tooLong), toolUseID: o.toolUseID };
     if (!sub) for (const out of this.normalizer.beforeApproval(o.toolUseID, name, input)) this.sink.output(out);
     const title = toolTitle(name, input, this.opts.cwd);
-    // What made it ask, named on the card (docs/protocol/threads.md, "Why a card asks").
+    // What made it ask, named on the card (docs/protocol/events.md, "Why a card asks").
     const asked = plan
       ? undefined
       : askSource({
@@ -1500,7 +1500,7 @@ export function commandScope(description: string | undefined): { text?: string; 
 // in Ask before edits would say. David, 8 Nov 2026: a deploy's card gave no
 // reason, and he couldn't tell what the check had balked at.
 // Why a card asks, as a sentence naming what asked, and that as a kind
-// (docs/protocol/threads.md, "Why a card asks"). On 14 Nov Ville's Auto thread asked
+// (docs/protocol/events.md, "Why a card asks"). On 14 Nov Ville's Auto thread asked
 // about plain Writes and nothing said it was a home patch Threadbear couldn't
 // follow; before, a card said why only when the CLI gave a reason.
 export type AskFacts = {

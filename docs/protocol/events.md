@@ -568,3 +568,31 @@ the runner keeps that text, which it otherwise drops after an accepted
 thread's messages keep only the last `assistant.text` of an `itemId`.
 The Convex mirror keys messages by seq, so the phone and website show
 the summary and then the reply.
+
+### Why a card asks
+
+Ville, 14 Nov 2026: plain Writes asked in an Auto thread, and nothing on the
+card said why. It was a home patch Threadbear couldn't follow, said once in a
+note that had scrolled away. So every Claude card says what asked, in
+`approval.requested`'s `reason` and `source`:
+
+| `source` | When | `reason` says |
+| --- | --- | --- |
+| `code` | an edit of a file that runs as code ("Agent writes that run as code") | why it runs: a patch file, Claude settings, the patch or hook that runs it |
+| `unsure` | an edit while a patch that loads without a hash runs something Threadbear can't follow | the patch, the command and the problem, as Patches says it |
+| `error` | the check of whether the file runs as code threw (logged as a warning) | that the check failed, and its error |
+| `classifier` | Auto's safety check couldn't clear the call | the check's own words |
+| `safetyCheck` | Claude Code's own safety check (a sensitive path, a risky command) | its words |
+| `rule` | an ask rule in the settings | the rule and which settings it's in |
+| `hook` | a PreToolUse hook asked | the hook's words |
+| `askMode` | Ask before edits asks for an edit, command or web fetch | that |
+| `alwaysAsk` | a tool Threadbear always asks about (`delete_thread`) | that |
+| `mcp` | an MCP tool, with nothing more specific said | the tool and its server |
+| `cli` | anything else (outside the thread's folders, or no reason) | the CLI's words, or that it gave none and its reason type |
+
+A code write wins over the CLI's reason: the runner's hook is why it came to a
+card. Codex's cards carry Codex's own reason in their input and have no
+`source`. A threadbear tool's raise-access card has its title as `reason`; the
+Mac app doesn't repeat it. The phone gets `reason` on the thread row's card
+(backend API 113, scrubbed as its input line is), and another Mac's relay puts
+it back on the card.
