@@ -185,7 +185,11 @@ test('a file that failed in the last run goes first in the next, before new and 
 // helper as its file (and the test file as entryFile). It counts against the
 // test file: run alone, the helper does nothing, and recorded as passed, the
 // test file would be skipped next time with that test still failing.
-test('a failing test defined in a helper counts against the test file that imports it', (t) => {
+// node sends entryFile from 24.22 (progress-reporter.mjs); before that the
+// helper is all a failure names (3 Dec 2026, a fork's Mac on 24.18).
+const [major, minor] = process.versions.node.split('.').map(Number);
+const entryFileSkip = major === 24 && minor < 22 ? `node ${process.versions.node} sends no entryFile (from 24.22)` : false;
+test('a failing test defined in a helper counts against the test file that imports it', { skip: entryFileSkip }, (t) => {
   const f = files(t, {});
   fs.writeFileSync(path.join(f.dir, 'test', 'shared.mjs'), "import { test } from 'node:test';\ntest('shared', () => { throw new Error('shared broke'); });\n");
   fs.writeFileSync(path.join(f.dir, 'test', 'uses.test.mjs'), "import { test } from 'node:test';\nimport './shared.mjs';\ntest('own', () => {});\n");
