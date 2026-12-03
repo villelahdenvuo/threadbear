@@ -1096,7 +1096,9 @@ test("a folder of repos that isn't a repo itself: each repo is listed by git, so
     git(path.join(dir, 'b'), 'add', '-f', forced);
     found.push(forced);
     const want = JSON.stringify(found.sort());
-    const until = Date.now() + 5000;
+    // FSEvents can lag well past 5 s on a busy Mac (3 Dec 2026: fseventsd
+    // backed up beside a VM, and the watch's drop came too late).
+    const until = Date.now() + 30_000;
     while (JSON.stringify(claudeCommands(dir, home)?.files) !== want && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
     assert.deepEqual(claudeCommands(dir, home)?.files, found);
   } finally {
