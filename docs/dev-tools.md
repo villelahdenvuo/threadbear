@@ -736,8 +736,8 @@ The try ends when any of these happens:
 After that, both follow main again. `tb try status` says what is being tried. Approve a change after you have tried it. Then `tb land` runs the checks.
 ## Cross-platform UI stories
 
-`shared/stories/catalog.json` lists core Threadbear UI states across platforms
-(Mac GPUI, iPhone SwiftUI, and planned slots for Android and Web). Run
+`shared/stories/catalog.json` lists core Threadbear UI states across all four
+platforms (Mac GPUI, iPhone SwiftUI, Android Compose, and Web React). Run
 `node scripts/stories/capture.mjs` to capture real dark and light screenshots
 into git-ignored `.stories/`, and `node scripts/stories/serve.mjs` to browse
 them side by side with zoom and baseline diffs. Everything is opt-in and stays

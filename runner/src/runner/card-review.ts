@@ -72,9 +72,12 @@ export function neverReviewed(card: Pick<CardForReview, 'name' | 'input'>, threa
   return input.threadId !== threadId || Object.keys(input).some((k) => !SELF_WAKE_FIELDS.has(k));
 }
 
-// Whether this thread's cards go past the reviewer first.
+// Whether this thread's cards go past the reviewer first. Never while
+// outside content holds it back (runner/outside.ts): the reviewer reads the
+// same words the agent did, so its cards are Mike's alone till he writes
+// (Codex's fourth review, 3 Dec 2026).
 export function reviewsCards(runner: Runner, st: ThreadState): boolean {
-  return Boolean(runner.models) && st.rec.permissionMode === 'auto';
+  return Boolean(runner.models) && st.rec.permissionMode === 'auto' && !st.rec.outside;
 }
 
 // What the reviewer is shown: the thread, why it's running, and the card.
