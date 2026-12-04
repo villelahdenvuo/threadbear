@@ -586,7 +586,7 @@ note that had scrolled away. So every Claude card says what asked, in
 | `rule` | an ask rule in the settings | the rule and which settings it's in |
 | `hook` | a PreToolUse hook asked | the hook's words |
 | `askMode` | Ask before edits asks for an edit, command or web fetch | that |
-| `alwaysAsk` | a tool Threadbear always asks about (`delete_thread`) | that |
+| `alwaysAsk` | a tool Threadbear always asks about (`delete_thread`), or a send after outside content (outside.md) | that, or that the thread read something from outside |
 | `mcp` | an MCP tool, with nothing more specific said | the tool and its server |
 | `cli` | anything else (outside the thread's folders, or no reason) | the CLI's words, or that it gave none and its reason type |
 
