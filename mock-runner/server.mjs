@@ -2548,7 +2548,7 @@ async function dispatch(client, method, p) {
     // A thread's background work and the jobs among it waiting their turn
     // on a lock, by title (protocol "Queued jobs"): `background` as the
     // summary's, `queued` as `{ id, what?, behind? }[]`; none takes them away.
-    case 'mock.background': {
+    case 'mock.backgroundByTitle': {
       const entry = [...threads.values()].find((t) => t.summary.title === p.title);
       if (!entry) throw rpcError(-32602, `No thread called "${p.title}"`);
       if (Array.isArray(p.background) && p.background.length) entry.summary.background = p.background;
