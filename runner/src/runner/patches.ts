@@ -533,6 +533,7 @@ export const patchesPart = {
         for (const f of fs.readdirSync(dir)) if (LOGIN_SETTINGS.test(f)) settings.push({ file: path.join(dir, f), dir });
       }
       for (const rel of ['.claude/settings.json', '.claude/settings.local.json']) settings.push({ file: path.join(cwd, rel), dir: cwd });
+      const seenCommands = new Set<string>();
       for (const s of settings) {
         if (same(s.file)) return yes("it's a Claude Code settings file, which can start hooks");
         if (settingsNamedPaths(s.file, s.dir, os.homedir(), cwd).some(same)) return yes(`${tilde(s.file)} names it`);
@@ -545,7 +546,12 @@ export const patchesPart = {
         // for him, in the fix's report).
         for (const command of settingsCommands(s.file)) {
           const text = command.replace(/\$\{?CLAUDE_CONFIG_DIR\}?/g, s.dir).replace(/\$\{?CLAUDE_PROJECT_DIR\}?/g, cwd);
-          for (const from of new Set([cwd, s.dir])) if (commandFiles(text, from).files.some(same)) return yes(`a hook in ${tilde(s.file)} runs it`);
+          for (const from of new Set([cwd, s.dir])) {
+            const key = `${from}\0${text}`;
+            if (seenCommands.has(key)) continue;
+            seenCommands.add(key);
+            if (commandFiles(text, from).files.some(same)) return yes(`a hook in ${tilde(s.file)} runs it`);
+          }
         }
       }
       const found = claudeCommands(cwd, home);
@@ -560,7 +566,11 @@ export const patchesPart = {
       const checks = this.scheduleChecks?.() ?? [];
       // A check the runner handing over is running, that doesn't say what.
       let checkUnsure = (checks as { unknown?: boolean }).unknown === true;
+      const seenChecks = new Set<string>();
       for (const c of checks) {
+        const key = `${c.cwd}\0${c.command}`;
+        if (seenChecks.has(key)) continue;
+        seenChecks.add(key);
         const reach = checkReach(c.command, c.cwd);
         if (reach.files.some(same)) return yes("a schedule's check runs it");
         if (reach.problem && isInside(real, canonicalPath(reach.top).toLowerCase())) checkUnsure = true;
