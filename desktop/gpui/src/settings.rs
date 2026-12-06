@@ -129,6 +129,10 @@ pub struct Saved {
     pub project_panel_layouts: Option<std::collections::BTreeMap<String, Value>>,
     /// `projectPanelLayoutModes`: a project's own pick, by project id.
     pub project_panel_layout_modes: Option<std::collections::BTreeMap<String, String>>,
+    /// `sendLaterArrow`: Settings > Appearance > Message box's Show the Send
+    /// later arrow. None is shown; right-clicking Send offers the same menu
+    /// either way (Mike, 5 Dec).
+    pub send_later_arrow: Option<bool>,
     /// Fields this build doesn't know (a newer build's), kept as they are,
     /// so going back a version and forward again loses nothing.
     #[serde(flatten)]
@@ -314,6 +318,10 @@ impl Settings {
 
     pub fn panel_background_drag(&self) -> bool {
         self.saved.panel_background_drag.unwrap_or(false)
+    }
+
+    pub fn shows_send_later_arrow(&self) -> bool {
+        self.saved.send_later_arrow.unwrap_or(true)
     }
 
     pub fn asks_before_quitting(&self) -> bool {
