@@ -19,8 +19,7 @@ const DEV_APP = path.join(import.meta.dirname, '..', '..', '..', 'desktop', 'scr
 // with only runner/node_modules installed, so the mock can't start there.
 const MOCK = path.join(import.meta.dirname, '..', '..', '..', 'mock-runner');
 const NO_MOCK = !fs.existsSync(path.join(MOCK, 'node_modules', 'ws')) && 'mock runner has no node_modules';
-// dev-app tells its own processes by ps's start time; a sandboxed agent's
-// shell may not run ps at all. The runner's release build runs these unsandboxed.
+// dev-app identifies its processes via ps start time; skip where a sandbox blocks ps.
 const NO_PS = spawnSync('ps', ['-p', String(process.pid), '-o', 'lstart='], { encoding: 'utf8' }).status !== 0 && 'ps cannot run here (sandboxed)';
 
 test('start refuses the real data folder, however it is named, unless told', () => {
