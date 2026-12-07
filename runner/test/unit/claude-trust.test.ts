@@ -1084,6 +1084,11 @@ test("a folder of repos that isn't a repo itself: each repo is listed by git, so
   }
   // A plain folder beside the repos is still walked.
   found.push(make(path.join(dir, 'notes', '.claude', 'skills', 'plain', 'SKILL.md')));
+  // Project settings of its own: without them it's a container folder,
+  // whose project settings stay off silently (its own CLAUDE.md alone
+  // doesn't count).
+  fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.claude', 'settings.json'), '{}\n');
   setMaxWalkForTests(50);
   try {
     const got = claudeCommands(dir, home);

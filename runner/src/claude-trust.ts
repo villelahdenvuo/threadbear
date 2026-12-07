@@ -468,6 +468,8 @@ function isSkillFile(f: string): boolean {
   return p.endsWith('/skill.md') && `/${p.slice(0, -'skill.md'.length)}`.includes('/.claude/skills/');
 }
 
+const GIT_LIST_FAILED = "git couldn't list the folder's files, so Threadbear can't tell which skills Claude would load.";
+
 function nestedSkills(dir: string, depth = 0, followed?: { links: boolean }, container = false): { files: string[]; problem?: string; container?: true } {
   const git = (...args: string[]): string | undefined => {
     try {
@@ -544,7 +546,7 @@ function nestedSkills(dir: string, depth = 0, followed?: { links: boolean }, con
   // In a checkout by its .git, from the folder's real path as git finds it
   // (through a link into a repo), or as git itself says (a repo shaped
   // like a bare one, with no .git); either is enough.
-  if (inCheckout(realpath(dir)) || git('rev-parse', '--is-inside-work-tree') !== undefined) return { files: [], problem: "git couldn't list the folder's files, so Threadbear can't tell which skills Claude would load." };
+  if (inCheckout(realpath(dir)) || git('rev-parse', '--is-inside-work-tree') !== undefined) return { files: [], problem: GIT_LIST_FAILED };
   // Not a git checkout: look through the folders, links and all, which a
   // watch can't vouch for. Taken ahead, only while no folder above could
   // be a repository git finds by itself (one shaped like a bare one has a
@@ -758,6 +760,17 @@ function onDisk(dir: string): { skills: Set<string>; links: Set<string>; why?: s
   return { skills, links };
 }
 
+// Whether `dir` holds an entry spelled exactly `.git`: a Mac's disk finds
+// `.GIT` for `.git`, which git itself doesn't take for a repository.
+function hasDotGit(dir: string): boolean {
+  if (!fs.existsSync(path.join(dir, '.git'))) return false;
+  try {
+    return fs.readdirSync(dir).includes('.git');
+  } catch {
+    return false;
+  }
+}
+
 // Whether `dir` or a folder above it has a .git (a folder, or a file for a
 // worktree or submodule), as git looks for one.
 function inCheckout(dir: string): boolean {
@@ -818,9 +831,15 @@ function walkForSkills(root: string, self: boolean, depth = 0, container = false
           }
         }
         // A container stops at its first repo instead (the .git check above).
-      } else if (!container && fs.existsSync(path.join(p, '.git'))) {
+      } else if (!container && hasDotGit(p)) {
         if (depth >= 4 || ++repos > 200) return { files, problem: 'the folder has more nested repositories than Threadbear looks through for skills Claude would load.' };
         const sub = watchedNestedSkills(p, depth + 1);
+        // Something git can't list (an empty .git folder, say) is walked as
+        // any other folder, as it was before repos were handed to git.
+        if (sub.problem === GIT_LIST_FAILED) {
+          queue.push(p);
+          continue;
+        }
         files.push(...sub.files);
         if (sub.problem) return { files, problem: sub.problem };
         // The repo's own top-level skills too, which nestedSkills leaves to its caller.
