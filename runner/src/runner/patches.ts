@@ -420,10 +420,17 @@ export const patchesPart = {
   // patches.trust: trusts the versions of a thread's untrusted patch files
   // that the app showed (by hash), then reads every thread's patches again.
   // Only files the thread lists as untrusted: this isn't a way to trust
-  // any path.
+  // any path. One the thread has loaded by now is skipped: a yes to one
+  // patch can load others waiting on the same folder (a new repo, the home
+  // folder after an edit), and their rows' Trust buttons stay on screen
+  // until the app hears (Ville, 9 Dec 2026).
   async trustPatches(this: Runner, threadId: string, files: { file: string; hash: string }[]): Promise<{ trusted: string[] }> {
     const st = this.mustGet(threadId);
-    const waiting = this.patchSet(st).patches.filter((p) => p.untrusted && p.file);
+    const all = this.patchSet(st).patches;
+    const loaded = new Set(all.filter((p) => !p.untrusted && !p.error && p.file).map((p) => p.file));
+    const waiting = all.filter((p) => p.untrusted && p.file);
+    files = files.filter(({ file }) => !loaded.has(file) || waiting.some((w) => w.file === file));
+    if (!files.length) return { trusted: [] };
     for (const { file, hash } of files) {
       const p = waiting.find((w) => w.file === file);
       if (!p) throw new RpcError(ErrorCode.badParams, `${file} isn't one of this thread's patches waiting to be trusted`);
