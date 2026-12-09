@@ -147,7 +147,7 @@ export async function removeTempFilesAsync(...dirs: string[]): Promise<number> {
   return removed;
 }
 
-export function pidAlive(pid: number): boolean {
+function pidAlive(pid: number): boolean {
   // 0 or less would ask about a process group, which is always there.
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   try {

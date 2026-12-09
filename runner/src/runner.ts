@@ -89,7 +89,7 @@ import { RUNNER_VERSION, expandHome, paths, peekRunnerJson, type Config } from '
 import { UNKNOWN_WAIT_MS, limitWhy, loginOk, nextLogin, pickInPool, poolAccounts } from './pools.ts';
 import { copyImageInto, copyVideoInto, imageRefFor, importImageInto, placeVideoPaths, type PhoneVideoInput } from './media.ts';
 import { ImportQuota } from './media-quota.ts';
-import { isDirectory, pidAlive } from './fsutil.ts';
+import { isDirectory } from './fsutil.ts';
 import { commandFolders } from './tools.ts';
 import { copySessionTranscript, subagentTranscriptPath } from './transcripts.ts';
 import { readSubagentTranscript, SubagentTranscripts } from './adapters/claude/subagents.ts';
@@ -8205,5 +8205,20 @@ function inGitCheckout(dir: string): boolean {
   for (let d = real; ; d = path.dirname(d)) {
     if (fs.existsSync(path.join(d, '.git'))) return true;
     if (path.dirname(d) === d) return false;
+  }
+}
+
+// Whether a queued job's process is still there. A copy of fsutil.ts's, kept
+// here so fsutil.ts stays as in Mike's release: a file every test reads that
+// differs from his makes every test run again after a release comes in.
+function pidAlive(pid: number): boolean {
+  // 0 or less would ask about a process group, which is always there.
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    // EPERM: it's there, just not ours to signal.
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
   }
 }

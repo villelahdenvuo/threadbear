@@ -647,7 +647,11 @@ ok    runner unit tests      94s  (skipped 301 test files that passed with what 
   helpers' included, is byte for byte as in Mike's newest release already
   in HEAD (`refs/threadbear/upstream/<date>`, whose signature the runner
   checked; never a `release/` tag, which anyone can make) is skipped as
-  passed there: his main takes commits only through his check. Never in
+  passed there: his main takes commits only through his check. A
+  TypeScript file the test only imports also counts as the same when its
+  code is, once Node strips its types and comments are left out (a field
+  added to a type, a comment); one the test may read as text, by a path
+  or a name, must match byte for byte. Never in
   Mike's own copy (origin is mikecann/threadbear) or one with no origin;
   `THREADBEAR_CHECK_TRUST_RELEASE=off` turns it off.
 - A failed run still records the files that passed, so the next check runs

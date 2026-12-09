@@ -36,6 +36,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { createRequire, stripTypeScriptTypes } from 'node:module';
 import { gitResult, refuseSubstitutes, verifyRepositoryObjects } from '../runner/scripts/deploy-git.mjs';
 
 export const RECORD_DAYS = 7;
@@ -615,6 +616,11 @@ function indexTree(tree) {
 export function makeReader(root, tree) {
   const { byBase, dirs } = indexTree(tree);
   const memo = new Map();
+  // What each file reaches other than by an import: by a name or a path it
+  // builds, which it may read as text. Mike's release skip (sameAsRelease)
+  // lets a comment or type edit through only in a file every test reaches
+  // by imports alone: one a test reads as text sees the comment.
+  const namedBy = new Map();
   const textOf = (file) => {
     try { return fs.readFileSync(path.join(root, file), 'utf8'); } catch { return undefined; }
   };
@@ -670,8 +676,10 @@ export function makeReader(root, tree) {
       : testSide ? (isTestSide(f) || !CODE.test(f) ? 'test' : 'code')
       : 'leaf');
     const rank = { leaf: 0, code: 1, test: 2 };
+    const asText = (f) => (namedBy.get(file) ?? namedBy.set(file, new Set()).get(file)).add(f);
     const addFile = (f, how = 'name') => {
       if (!tree.has(f) || f === file) return;
+      if (how !== 'module') asText(f);
       const m = as(f, how);
       const had = out.get(f);
       if (had && rank[had] >= rank[m]) return;
@@ -720,21 +728,28 @@ export function makeReader(root, tree) {
     };
     // Beside the file: './x', '../x', or join(import.meta.dirname, 'x'). A
     // module there is imported or started as a script of its own.
-    const relative = (s) => {
+    // imported: the string is an import's (from '...', import('...')), not a
+    // path the file may read as text.
+    const relative = (s, imported = false) => {
       const r = path.posix.normalize(path.posix.join(here, s));
       // All that it could be: experiments.ts's 'experiments' is the folder
       // beside it, not itself.
       let found = false;
       // (A bundler's too: './_generated/server' is server.js.)
       for (const c of [r, `${r}.ts`, `${r}.tsx`, `${r}.js`, `${r}.mjs`, `${r}/index.ts`, `${r}/index.js`, r.endsWith('.js') ? r.replace(/\.js$/, '.ts') : '']) {
-        if (c && c !== file && tree.has(c)) { addFile(c, MODULE.test(c) ? 'module' : 'run'); found = true; }
+        if (c && c !== file && tree.has(c)) {
+          addFile(c, MODULE.test(c) ? 'module' : 'run');
+          if (!imported) asText(c);
+          found = true;
+        }
       }
       if (dirs.has(r)) { addDir(r); found = true; }
       return found;
     };
     for (const m of text.matchAll(/['"`]([^'"`\s$<>{}*|,;:!?]{2,200})['"`]/g)) {
       const s = m[1];
-      if ((s.startsWith('./') || s.startsWith('../')) && relative(s)) continue;
+      const imported = /(?:\bfrom|\bimport\s*\(?)\s*$/.test(text.slice(Math.max(0, m.index - 12), m.index));
+      if ((s.startsWith('./') || s.startsWith('../')) && relative(s, imported)) continue;
       // From the app's code, a whole path, or a bare name of data beside it
       // (package.json); a bare module's name is mostly a message.
       if (testSide || s.includes('/') || (/\.[A-Za-z0-9]{1,8}$/.test(s) && !MODULE.test(s))) byPath(s);
@@ -877,7 +892,10 @@ export function makeReader(root, tree) {
     return out;
   };
   // Everything a file reaches, each the strongest way it's reached.
-  const closure = (file) => {
+  // text, when given, gets every file the closure may read as text: reached
+  // as a leaf, named or joined to by a path, or any file when it reads the
+  // whole checkout.
+  const closure = (file, text) => {
     const rank = { leaf: 0, code: 1, test: 2 };
     const seen = new Map();
     const todo = [[file, isTestSide(file) ? 'test' : 'code']];
@@ -885,6 +903,7 @@ export function makeReader(root, tree) {
     while (todo.length) {
       const [f, m] = todo.pop();
       if (f === '*') { all = true; continue; }
+      if (text && m === 'leaf') text.add(f);
       if (seen.has(f) && rank[seen.get(f)] >= rank[m]) continue;
       seen.set(f, m);
       for (const [g, gm] of direct(f, m)) if (!seen.has(g) || rank[seen.get(g)] < rank[gm]) todo.push([g, gm]);
@@ -905,6 +924,10 @@ export function makeReader(root, tree) {
         if (d === '.') break;
       }
     }
+    if (text) {
+      for (const f of seen.keys()) for (const g of namedBy.get(f) ?? []) text.add(g);
+      if (all) for (const f of out) text.add(f);
+    }
     return out;
   };
   return { direct, closure };
@@ -913,12 +936,14 @@ export function makeReader(root, tree) {
 export function testKeys(root, tree, files, { withFiles = false } = {}) {
   const reader = makeReader(root, tree);
   const common = new Set([...CHECK_FILES, ...REPO_SETTINGS]);
-  for (const f of TEST_FILES) for (const g of reader.closure(f)) common.add(g);
+  const commonText = new Set(CHECK_FILES);
+  for (const f of TEST_FILES) for (const g of reader.closure(f, commonText)) common.add(g);
   const out = new Map();
   for (const t of files) {
-    const all = [...reader.closure(`runner/${t}`), ...common];
+    const text = new Set(commonText);
+    const all = [...reader.closure(`runner/${t}`, text), ...common];
     const key = keyOf(tree, all, ['test', `file ${t}`, `node ${process.version}`, PLATFORM]);
-    out.set(t, withFiles ? { key, files: all } : key);
+    out.set(t, withFiles ? { key, files: all, text } : key);
   }
   return out;
 }
@@ -995,8 +1020,61 @@ export function releaseIn(root) {
   return { name: name.replace(/^refs\/threadbear\/upstream\//, ''), tree };
 }
 
-export function sameAsRelease(tree, release, files) {
-  return files.every((f) => release.tree.get(f) === tree.get(f));
+// sameCode (sameCodeAs) also lets through a TypeScript file whose code is
+// the same once comments and types are taken out, unless the test may read
+// it as text: a fork's added field on a type, or a comment, changes nothing
+// any test runs, and protocol.ts's made every fork's test run again after
+// every release (Ville, 9 Dec 2026: "why are all checks running if Mike
+// already runs them?").
+export function sameAsRelease(tree, release, files, { text, sameCode } = {}) {
+  return files.every((f) => {
+    const mine = tree.get(f), his = release.tree.get(f);
+    if (mine === his) return true;
+    return Boolean(sameCode && mine && his && /\.(ts|mts|cts)$/.test(f) && text && !text.has(f) && sameCode(f, mine, his));
+  });
+}
+
+// A (file, this tree's id, the release's id) check that the two run the
+// same code: each with its types taken out by Node's own stripper (what Node
+// runs the tests with), then read as JavaScript tokens, which leaves out
+// comments and spacing; the two token lists must match exactly. Nothing in
+// them runs. Undefined without the stripper or acorn (the root's packages),
+// so every file then counts byte for byte. TypeScript 7 has no JS API.
+export function sameCodeAs(root) {
+  let acorn;
+  for (const dir of ['runner', '.']) {
+    try { acorn = createRequire(path.join(root, dir, 'package.json'))('acorn'); break; } catch { /* the next */ }
+  }
+  if (!acorn?.tokenizer || typeof stripTypeScriptTypes !== 'function') return undefined;
+  const memo = new Map();
+  const code = (f, id, fromDisk) => {
+    if (memo.has(id)) return memo.get(id);
+    let src;
+    const r = gitResult(root, ['cat-file', 'blob', id.slice(id.indexOf('-') + 1)]);
+    if (r.ok) src = r.stdout;
+    // A file changed but not committed: this tree's id is of what's on disk.
+    else if (fromDisk) {
+      try { if (hashFile(path.join(root, f)) === id) src = fs.readFileSync(path.join(root, f), 'utf8'); } catch { /* none */ }
+    }
+    let out;
+    if (src !== undefined) {
+      try {
+        const js = stripTypeScriptTypes(src, { mode: 'strip' });
+        const toks = [];
+        for (const t of acorn.tokenizer(js, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true })) {
+          const v = t.value && typeof t.value === 'object' ? `/${t.value.pattern}/${t.value.flags}` : String(t.value ?? '');
+          toks.push(`${t.type.label} ${v}`);
+        }
+        out = toks.join('\n');
+      } catch { out = undefined; }
+    }
+    memo.set(id, out);
+    return out;
+  };
+  return (f, mine, his) => {
+    const a = code(f, mine, true), b = code(f, his, false);
+    return a !== undefined && a === b;
+  };
 }
 
 // When a key passed: the record's text, or undefined if there's none or it's
@@ -1032,12 +1110,15 @@ function main(argv) {
     const [treeFile, root, records, ...files] = rest;
     const tree = readTree(treeFile);
     const lines = [];
-    let release;
-    for (const [t, { key, files: read }] of testKeys(root, tree, files, { withFiles: true })) {
+    let release, sameCode;
+    for (const [t, { key, files: read, text }] of testKeys(root, tree, files, { withFiles: true })) {
       let when = passed(records, 'tests', key);
       if (!when) {
-        if (release === undefined) release = releaseIn(root) ?? null;
-        if (release && sameAsRelease(tree, release, read)) when = `as in Mike's release ${release.name}`;
+        if (release === undefined) {
+          release = releaseIn(root) ?? null;
+          sameCode = release ? sameCodeAs(root) : undefined;
+        }
+        if (release && sameAsRelease(tree, release, read, { text, sameCode })) when = `as in Mike's release ${release.name}`;
       }
       lines.push(when ? `skip ${t} ${key} ${when}` : `run ${t} ${key}`);
     }

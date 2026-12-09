@@ -288,6 +288,53 @@ test("in a fork, a test file that reads just what Mike's newest release has is s
   }
 });
 
+test("in a fork, a comment or type edit to code a test only imports still skips it as passed in Mike's release", () => {
+  const root = tmp('release-types');
+  const commit = (msg: string) => {
+    git(root, 'add', '-A');
+    git(root, '-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-qm', msg);
+  };
+  try {
+    const put = writer(root);
+    git(root, 'init', '-q');
+    git(root, 'remote', 'add', 'origin', 'git@github.com:ville/threadbear.git');
+    put('.gitignore', 'node_modules\n');
+    // The tokenizer the check compares code with, from the root's packages.
+    fs.mkdirSync(path.join(root, 'node_modules'));
+    fs.symlinkSync(path.join(repo, 'node_modules', 'acorn'), path.join(root, 'node_modules', 'acorn'));
+    put('runner/src/mike.ts', 'export type Shape = { a: number };\nexport const mike = 1;\n');
+    put('runner/test/unit/imports.test.ts', "import { mike } from '../../src/mike.ts';\n");
+    put('runner/test/unit/reads.test.ts', "import fs from 'node:fs';\nimport path from 'node:path';\nfs.readFileSync(path.join(import.meta.dirname, '../../src/mike.ts'), 'utf8');\n");
+    put('runner/test/helpers/clean-env.ts', '');
+    put('check.sh', '');
+    commit('release');
+    git(root, 'update-ref', 'refs/threadbear/upstream/2026-12-09', 'HEAD');
+    const records = path.join(root, '.records');
+    const tree = path.join(root, '.tree');
+    const cli = () => {
+      assert.equal(spawnSync(process.execPath, [path.join(repo, 'scripts/check-cache.mjs'), 'tree', root, tree]).status, 0);
+      const r = spawnSync(process.execPath, [path.join(repo, 'scripts/check-cache.mjs'), 'tests', tree, root, records, 'test/unit/imports.test.ts', 'test/unit/reads.test.ts'],
+        { cwd: path.join(root, 'runner'), encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout.trim().split('\n').map((l) => l.split(' ').slice(0, 2).join(' '));
+    };
+    // A comment and a field on a type: the test that imports it runs the
+    // same code; the one that reads its text sees the change.
+    put('runner/src/mike.ts', '// The fork says why.\nexport type Shape = {\n  a: number;\n  b?: string;\n};\nexport const mike = 1;\n');
+    commit('fork types');
+    assert.deepEqual(cli(), ['skip test/unit/imports.test.ts', 'run test/unit/reads.test.ts']);
+    // Not committed yet counts the same.
+    put('runner/src/mike.ts', '/* the fork */ export type Shape = { a: number; c: boolean };\nexport const mike = 1;\n');
+    assert.deepEqual(cli(), ['skip test/unit/imports.test.ts', 'run test/unit/reads.test.ts']);
+    // A change to what runs runs them both.
+    put('runner/src/mike.ts', 'export type Shape = { a: number };\nexport const mike = 2;\n');
+    commit('fork code');
+    assert.deepEqual(cli(), ['run test/unit/imports.test.ts', 'run test/unit/reads.test.ts']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 // Misses found by running every runner test file under strace on Linux and
 // comparing what each opened with its key (22 Nov 2026): each of these let
 // a change skip a test that reads it.
