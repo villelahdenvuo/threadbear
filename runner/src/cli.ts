@@ -1,6 +1,7 @@
 // tb: a small command line client for testing and scripting the runner.
 import { parseArgs } from 'node:util';
 import { startedByFlags } from './started-by-flags.ts';
+import { slowCheckBrief, type SlowCheck } from './land-slow.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -675,7 +676,23 @@ async function landCommand(cfg: ReturnType<typeof loadConfig>, dryRun: boolean, 
     sayWhenStopped: true,
     ...(onLocked ? { onLocked } : {}),
     ...(mergeDriver ? { mergeDriver } : {}),
+    // A check of this copy's own change past 10 min: a thread finds out why
+    // while it still runs (land-slow.ts).
+    ...(dryRun ? {} : { onSlowCheck: (s: SlowCheck) => startSlowCheckThread(cfg, s) }),
   });
+}
+
+async function startSlowCheckThread(cfg: ReturnType<typeof loadConfig>, s: SlowCheck): Promise<void> {
+  const client = await connectTb(cfg, runnerUrl(cfg), { hello: true });
+  try {
+    const startedBy = startedByFlags({ from: 'tb land', why: `check over ${s.minutes} min`, icon: 'tortoise' }, undefined);
+    await client.call('threads.create', {
+      text: slowCheckBrief(s), cwd: s.repo, title: `Why is landing ${s.branch} slow`, images: [], detached: true,
+      permissionMode: 'full', ...(startedBy ? { startedBy } : {}),
+    });
+  } finally {
+    client.close();
+  }
 }
 
 // `tb updates approve <commit>` (owner-only, from a terminal): vouches for the

@@ -93,7 +93,9 @@ export const CARRY_MS = 2 * 3600_000;
 export const CARRIED_MAX_FAILS = 2;
 
 // Explicit timeouts for every active landing phase.
-export const CHECK_MAX_MS = 45 * 60_000;
+// This copy's own changes; a release of Mike's gets RELEASE_CHECK_MAX_MS
+// (land-slow.ts). Was 45 min until 9 Dec 2026.
+export const CHECK_MAX_MS = 30 * 60_000;
 export const CHECK_WALL_MAX_MS = 4 * 3600_000;
 export const WAIT_LOCK_MAX_MS = 3 * 3600_000;
 export const WAIT_LOCK_WALL_MAX_MS = 12 * 3600_000;

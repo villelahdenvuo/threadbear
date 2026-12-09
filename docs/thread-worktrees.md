@@ -414,7 +414,7 @@ their own.
   `CHECK_HOSTS_OFFLINE` (68) instead of falling back onto this Mac, and the
   holder enters `waiting_hosts` with bounded backoff up to 15 minutes of
   active awake time (sleep gaps clamped via `ActiveClock`). Every active
-  check (`checkMaxMs`, 45 min active), lock wait (`waitMaxMs`, 3 h active),
+  check (`checkMaxMs`, 30 min active; 4 h for a release of Mike's, and past 10 min a thread starts to find out why, `land-slow.ts`), lock wait (`waitMaxMs`, 3 h active),
   and check loop (`maxRounds`, 12) has an explicit timeout or cap. Older `tb`s
   (before 23 Nov) don't know `inCheckAt` and drop such an entry when they
   read the line, so until every queued landing runs this version, one may

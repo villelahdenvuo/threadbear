@@ -27,6 +27,7 @@ import { carryAcross, formatChanges, crossings, mergeAcross, remakeOwn, touchesF
 import { fingerprintFromFiles, folderEntries } from './patch-repos.ts';
 import { EXPOSURE_SLACK_MS, exposure } from './patch-exposure.ts';
 import { LAND_TIMES_FILE, isCarried, isPidAlive, joinQueue, leaveQueue, newQueueEntryId, queueDir, readEntry, readRunning, ridesFree, setRunning, typicalCheckSeconds, waiting, waitingLine, writeEntry, type QueueEntry } from './land-queue.ts';
+import { bringsInRelease, RELEASE_CHECK_MAX_MS, SLOW_CHECK_MS, type SlowCheck } from './land-slow.ts';
 import {
   CHECK_MAX_MS,
   CHECK_WALL_MAX_MS,
@@ -784,6 +785,9 @@ export type LandOptions = {
   // for its follower then: land-detach.ts). False: the tb that was run has
   // gone meanwhile, so it stops before its check, out of the line.
   onLocked?: () => boolean;
+  // Called once if this copy's own check is still running at SLOW_CHECK_MS
+  // (land-slow.ts); the CLI's starts a thread that finds out why.
+  onSlowCheck?: (s: SlowCheck) => Promise<unknown>;
   // Absolute path to weave-driver (experiment: weaveMerge): passed via
   // `-c merge.default=weave` on land's rebase, merge and merge-tree calls.
   mergeDriver?: MergeDriverOption;
@@ -2237,6 +2241,7 @@ export const landLimits: {
   longWaitMs: number;
   checkMaxMs: number;
   checkWallMaxMs: number;
+  slowCheckMs: number;
   waitMaxMs: number;
   waitWallMaxMs: number;
   offlineMaxMs: number;
@@ -2250,6 +2255,7 @@ export const landLimits: {
   longWaitMs: 90 * 60_000,
   checkMaxMs: CHECK_MAX_MS,
   checkWallMaxMs: CHECK_WALL_MAX_MS,
+  slowCheckMs: SLOW_CHECK_MS,
   waitMaxMs: WAIT_LOCK_MAX_MS,
   waitWallMaxMs: WAIT_LOCK_WALL_MAX_MS,
   offlineMaxMs: OFFLINE_RETRY_MAX_MS,
@@ -3374,14 +3380,27 @@ async function landLocked(
       // asked for a host, so check.sh never takes the holder's own (an empty
       // one would run everyone's check on this Mac; Codex's second review).
       const groupEnv: NodeJS.ProcessEnv = group.length ? { THREADBEAR_CHECK_GROUP: '1', ...(prefer ? { THREADBEAR_CHECK_PREFER: prefer } : {}) } : {};
+      // A release of Mike's is checked for as long as it takes; this copy's
+      // own changes get the short limit and, past SLOW_CHECK_MS, a thread
+      // that finds out why (land-slow.ts).
+      const release = await bringsInRelease(t.path, MAIN);
+      const limitMs = release ? Math.max(RELEASE_CHECK_MAX_MS, landLimits.checkMaxMs) : runState.kind === 'checking' ? runState.timeoutMs : landLimits.checkMaxMs;
+      const checkStarted = Date.now();
+      const slowTimer = !release && opts.onSlowCheck
+        ? setTimeout(() => {
+          void Promise.resolve(opts.onSlowCheck?.({ branch: t.branch, commit: checked, check, repo: t.mainCheckout, worktree: t.path, minutes: Math.round((Date.now() - checkStarted) / 60_000) }))
+            .catch((e: unknown) => out(`Couldn't start a thread to look into the slow check: ${(e as Error).message}`));
+        }, landLimits.slowCheckMs)
+        : undefined;
+      slowTimer?.unref();
       const r = await runCheck(
         check,
         t.path,
         opts.shell,
         { ...groupEnv, ...(opts.full ? { THREADBEAR_CHECK_FRESH: '1' } : {}) },
-        runState.kind === 'checking' ? runState.timeoutMs : landLimits.checkMaxMs,
-        landLimits.checkWallMaxMs,
-      );
+        limitMs,
+        Math.max(limitMs, landLimits.checkWallMaxMs),
+      ).finally(() => clearTimeout(slowTimer));
       setRunning(common, undefined);
       // Whether the check ran on the commit it's logged for: asked before the
       // line is written, as the runner's updater takes a passing line as
@@ -3411,7 +3430,7 @@ async function landLocked(
         if (!(await back())) return fail(`The check timed out, so nothing landed. ${stuck}`);
         if (carried) return fail(committedMeanwhile);
         return fail(
-          `The check timed out after ${Math.round(landLimits.checkMaxMs / 60_000)} min${group.length ? ` (checking ${group.length + 1} landings together)` : ''}, so ${MAIN} wasn't touched. The last lines of its output:`,
+          `The check timed out after ${Math.round(limitMs / 60_000)} min${group.length ? ` (checking ${group.length + 1} landings together)` : ''}, so ${MAIN} wasn't touched. The last lines of its output:`,
           '',
           ...r.text.trimEnd().split('\n').slice(-CHECK_TAIL_LINES),
           '',
