@@ -6,16 +6,19 @@
 // Mike's (a refs/threadbear/upstream/* ref main doesn't have yet) is checked
 // for as long as it takes: that's his whole release, not one change.
 
-import { execFile } from 'node:child_process';
+import { untrustedGit } from './safe-git.ts';
 
 export const SLOW_CHECK_MS = 10 * 60_000;
 export const RELEASE_CHECK_MAX_MS = 4 * 3600_000;
 const RELEASE_REFS = 'refs/threadbear/upstream/';
 
-function git(cwd: string, args: string[]): Promise<{ ok: boolean; out: string }> {
-  return new Promise((resolve) => {
-    execFile('git', args, { cwd, timeout: 20_000 }, (e, out) => resolve({ ok: !e, out: String(out ?? '') }));
-  });
+async function git(cwd: string, args: string[]): Promise<{ ok: boolean; out: string }> {
+  try {
+    const r = await untrustedGit(cwd, args, { timeoutMs: 20_000 });
+    return { ok: r.ok, out: r.stdout };
+  } catch {
+    return { ok: false, out: '' };
+  }
 }
 
 // Whether HEAD brings in a release main doesn't have. Unsure is "no": the
