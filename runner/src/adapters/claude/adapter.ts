@@ -390,11 +390,11 @@ const QUEUE_HOOK_MATCHER = [...ASKS_IN_ASK, 'mcp__.*'].join('|');
 // them (onMcpCall): the CLI would let its tab tools, and sites on a
 // settings file's allow list, through without asking canUseTool. Only the
 // calls that just read which tabs and browsers there are go free.
-export const CHROME_PREFIX = 'mcp__claude-in-chrome__';
+const CHROME_PREFIX = 'mcp__claude-in-chrome__';
 const CHROME_FREE = new Set(['tabs_context_mcp', 'list_connected_browsers', 'shortcuts_list'].map((n) => CHROME_PREFIX + n));
 export const CHROME_REASON = 'Claude in Chrome acts in your own Chrome, signed in as you, so it asks outside Full access until you always allow it.';
 
-export function chromeAsks(name: string, mode: string): boolean {
+function chromeAsks(name: string, mode: string): boolean {
   return name.startsWith(CHROME_PREFIX) && !CHROME_FREE.has(name) && mode !== 'full';
 }
 
