@@ -237,7 +237,11 @@ export const TEST_LIMITS = ['--test-timeout=300000', '--test-force-exit'];
 // c.leaveOut: test files (from runner/) the run leaves out, from
 // scripts/tooling-tests.mjs (deploy.mjs's toolingLeaveOut says when).
 // c.passed: test files a check on this machine passed with exactly the
-// files they read now (passedTestFiles), also left out.
+// files they read now (passedTestFiles), also left out. c.files: every test
+// file, which deploy.mjs lists (unitTestFiles): listed here, the folder of
+// test files counted in the check-cache key of every test that reaches this
+// file (deploy-backend.mjs's 15 or so), so a change to any test file reran
+// them all.
 export function unitTests(c, opts, io = {}) {
   const { say = console.log } = io;
   // On Windows, only the files that cover what Windows alone runs
@@ -247,7 +251,7 @@ export function unitTests(c, opts, io = {}) {
   const passed = new Set((c.passed ?? []).filter((f) => !tooling.has(f)));
   let suite = (c.platform ?? process.platform) === 'win32' ? [c.node ?? process.execPath, ['scripts/test-windows.mjs', '--gate']] : [c.npm, ['test']];
   if ((tooling.size || passed.size) && suite[0] === c.npm) {
-    const files = unitTestFiles(opts.cwd ?? '.').filter((f) => !tooling.has(f) && !passed.has(f));
+    const files = (c.files ?? []).filter((f) => !tooling.has(f) && !passed.has(f));
     if (tooling.size) say(`Leaving out ${tooling.size} tooling test files: nothing they test changed since the running release.`);
     if (passed.size) say(`Leaving out ${passed.size} test files a check passed with these exact files (check.sh's pass records).`);
     // node --test with no files would find and run every test file itself.
@@ -281,10 +285,9 @@ export function unitTests(c, opts, io = {}) {
 // suites at once at a load of 56 on 8 cores took a landing past 20 minutes.
 // Empty when anything is off: no records, no check-cache.mjs, a failed run,
 // or a line missing.
-export function passedTestFiles(root, runnerDir, records, { node = process.execPath, spawn = spawnSync, tmpdir = os.tmpdir() } = {}) {
+export function passedTestFiles(root, runnerDir, records, files, { node = process.execPath, spawn = spawnSync, tmpdir = os.tmpdir() } = {}) {
   const script = path.join(root, 'scripts', 'check-cache.mjs');
   if (!records || !fs.existsSync(path.join(records, 'tests')) || !fs.existsSync(script)) return [];
-  const files = unitTestFiles(runnerDir);
   if (!files.length) return [];
   const tree = path.join(tmpdir, `threadbear-deploy-tree-${process.pid}.txt`);
   try {
@@ -304,20 +307,6 @@ export function checkRecordsDir(platform = process.platform, env = process.env, 
   if (platform === 'win32') return '';
   if (platform === 'darwin') return path.join(home, 'Library', 'Caches', 'Threadbear', 'check-passes');
   return path.join(env.XDG_CACHE_HOME || path.join(home, '.cache'), 'threadbear', 'check-passes');
-}
-
-// What package.json's test script runs: test/unit/**/*.test.ts, from runner/.
-export function unitTestFiles(dir) {
-  const out = [];
-  const walk = (rel) => {
-    for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
-      const r = `${rel}/${e.name}`;
-      if (e.isDirectory()) walk(r);
-      else if (e.name.endsWith('.test.ts')) out.push(r);
-    }
-  };
-  walk('test/unit');
-  return out.sort();
 }
 
 function readOr(file) {

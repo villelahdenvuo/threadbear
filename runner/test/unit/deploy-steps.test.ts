@@ -81,34 +81,25 @@ test("unitTests on Windows: test-windows.mjs's update gate, the files that cover
   assert.deepEqual(calls.map((x) => [x.cmd, ...x.args]), [[c.node, 'scripts/test-windows.mjs', '--gate']]);
 });
 
-test('unitTests: tooling tests left out run every other file under test/unit, nested ones too', () => {
-  const dir = tmpDir();
-  for (const f of ['a.test.ts', 'perf-lock.test.ts', 'sub/b.test.ts', 'helper.ts']) {
-    fs.mkdirSync(path.dirname(path.join(dir, 'test/unit', f)), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'test/unit', f), '');
-  }
+test('unitTests: tooling tests left out run every other file deploy.mjs listed', () => {
+  const files = ['test/unit/a.test.ts', 'test/unit/perf-lock.test.ts', 'test/unit/sub/b.test.ts'];
   const { io, said, calls } = fakeIo([{ status: 0 }]);
-  steps.unitTests({ ...c, leaveOut: ['test/unit/perf-lock.test.ts'] }, { cwd: dir }, io);
+  steps.unitTests({ ...c, files, leaveOut: ['test/unit/perf-lock.test.ts'] }, {}, io);
   assert.equal(calls[0].cmd, c.node);
-  const files = calls[0].args.filter((a) => a.startsWith('test/'));
-  assert.deepEqual(files, ['test/unit/a.test.ts', 'test/unit/sub/b.test.ts']);
+  assert.deepEqual(calls[0].args.filter((a) => a.startsWith('test/')), ['test/unit/a.test.ts', 'test/unit/sub/b.test.ts']);
   assert.ok(calls[0].args.includes('--test-timeout=300000'));
   assert.ok(said.some((s) => /Leaving out 1 tooling test files/.test(s)), said.join('\n'));
 });
 
 test('unitTests: files a check passed are left out too, and with none left nothing runs', () => {
-  const dir = tmpDir();
-  for (const f of ['a.test.ts', 'b.test.ts', 'perf-lock.test.ts']) {
-    fs.mkdirSync(path.join(dir, 'test/unit'), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'test/unit', f), '');
-  }
+  const files = ['test/unit/a.test.ts', 'test/unit/b.test.ts', 'test/unit/perf-lock.test.ts'];
   const one = fakeIo([{ status: 0 }]);
-  steps.unitTests({ ...c, leaveOut: ['test/unit/perf-lock.test.ts'], passed: ['test/unit/a.test.ts', 'test/unit/perf-lock.test.ts'] }, { cwd: dir }, one.io);
+  steps.unitTests({ ...c, files, leaveOut: ['test/unit/perf-lock.test.ts'], passed: ['test/unit/a.test.ts', 'test/unit/perf-lock.test.ts'] }, {}, one.io);
   assert.deepEqual(one.calls[0].args.filter((a) => a.startsWith('test/')), ['test/unit/b.test.ts']);
   assert.ok(one.said.some((s) => /Leaving out 1 test files a check passed/.test(s)), one.said.join('\n'));
   // Every file passed: node --test with no files would run them all itself.
   const none = fakeIo([]);
-  steps.unitTests({ ...c, passed: ['test/unit/a.test.ts', 'test/unit/b.test.ts', 'test/unit/perf-lock.test.ts'] }, { cwd: dir }, none.io);
+  steps.unitTests({ ...c, files, passed: files }, {}, none.io);
   assert.equal(none.calls.length, 0);
   assert.ok(none.said.some((s) => /nothing to run/.test(s)), none.said.join('\n'));
 });
@@ -116,18 +107,18 @@ test('unitTests: files a check passed are left out too, and with none left nothi
 test('passedTestFiles: the skips check-cache.mjs names, and none when its answer is short or it fails', () => {
   const root = tmpDir();
   const runner = path.join(root, 'runner');
-  fs.mkdirSync(path.join(runner, 'test/unit'), { recursive: true });
+  fs.mkdirSync(runner);
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.writeFileSync(path.join(root, 'scripts/check-cache.mjs'), '');
-  for (const f of ['a.test.ts', 'b.test.ts']) fs.writeFileSync(path.join(runner, 'test/unit', f), '');
+  const files = ['test/unit/a.test.ts', 'test/unit/b.test.ts'];
   const records = tmpDir();
   fs.mkdirSync(path.join(records, 'tests'));
   const fake = (stdout: string, status = 0) => (_cmd: string, args: string[]) => (args[1] === 'tree' ? { status: 0 } : { status, stdout });
   const opts = (spawn: unknown) => ({ node: '/n', spawn, tmpdir: tmpDir() });
-  assert.deepEqual(steps.passedTestFiles(root, runner, records, opts(fake('skip test/unit/a.test.ts k1 09 Dec 12:52 on main\nrun test/unit/b.test.ts k2\n'))), ['test/unit/a.test.ts']);
-  assert.deepEqual(steps.passedTestFiles(root, runner, records, opts(fake('skip test/unit/a.test.ts k1 x\n'))), []);
-  assert.deepEqual(steps.passedTestFiles(root, runner, records, opts(fake('', 1))), []);
-  assert.deepEqual(steps.passedTestFiles(root, runner, '', opts(fake('skip test/unit/a.test.ts k\nskip test/unit/b.test.ts k\n'))), []);
+  assert.deepEqual(steps.passedTestFiles(root, runner, records, files, opts(fake('skip test/unit/a.test.ts k1 09 Dec 12:52 on main\nrun test/unit/b.test.ts k2\n'))), ['test/unit/a.test.ts']);
+  assert.deepEqual(steps.passedTestFiles(root, runner, records, files, opts(fake('skip test/unit/a.test.ts k1 x\n'))), []);
+  assert.deepEqual(steps.passedTestFiles(root, runner, records, files, opts(fake('', 1))), []);
+  assert.deepEqual(steps.passedTestFiles(root, runner, '', files, opts(fake('skip test/unit/a.test.ts k\nskip test/unit/b.test.ts k\n'))), []);
 });
 
 test('step: a script (npm-cli.js on Windows) runs on this Node', () => {

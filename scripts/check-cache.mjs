@@ -246,6 +246,7 @@ export function stepKey(tree, name, args, { root = '', tools = '' } = {}) {
 // Files that run (and so read others), and of those the modules Node loads.
 const CODE = /\.(ts|mts|cts|tsx|js|mjs|cjs|sh|bash|pl|py|ps1)$/;
 const MODULE = /\.(ts|mts|cts|tsx|js|mjs|cjs)$/;
+const TEST_FILE = /^runner\/test\/(unit|e2e|deploy)\/.*\.test\.ts$/;
 const TEST_SIDE = /^(runner\/test\/|scripts\/|runner\/scripts\/|runner\/bin\/|desktop\/scripts\/|[^/]+\.(sh|pl)$)/;
 // runner/scripts/deploy-git.mjs is a pure git library imported by check-cache
 // and deploy scripts (it only imports ../src/safe-git.ts and runs git); keeping
@@ -692,9 +693,14 @@ export function makeReader(root, tree) {
     // where it starts from, not what it reads), nor the checkout's top.
     // What's in a folder it names is read, as text, not run: a test that
     // copies one of scripts/ by a name it makes runs a script it names too.
+    // The test files in it count only for a test file listing them: a
+    // script or the app's code lists them to run them (deploy.mjs's
+    // unitTestFiles), and no test runs another, so every test reaching
+    // deploy.mjs reran when any test file changed (9 Dec 2026).
+    const listsTests = TEST_FILE.test(file);
     const addDir = (d) => {
       if (!d || d === '.' || here === d || here.startsWith(`${d}/`)) return;
-      for (const f of dirs.get(d) ?? []) if (!out.has(f)) out.set(f, 'leaf');
+      for (const f of dirs.get(d) ?? []) if (!out.has(f) && (listsTests || !TEST_FILE.test(f))) out.set(f, 'leaf');
     };
     const near = (list) => (testSide && list.length <= 3 ? list : list.filter((f) => [here, path.posix.dirname(here), '.', 'runner'].includes(path.posix.dirname(f))));
     // A path by itself: the file or folder it names, wherever it is.

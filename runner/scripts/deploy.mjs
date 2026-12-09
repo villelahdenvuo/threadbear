@@ -810,7 +810,22 @@ function checks(c, g, dirty) {
   // THREADBEAR_CHECK_PASSES=off or runner.json's "checkPasses": false turn it off.
   const recordsOn = path.resolve(c.home) === path.resolve(DEFAULT_HOME) && process.env.THREADBEAR_CHECK_PASSES !== 'off' && readJson(path.join(c.home, 'runner.json'))?.checkPasses !== false;
   const records = recordsOn ? checkRecordsDir() : '';
-  unitTests({ ...c, leaveOut: dirty ? [] : toolingLeaveOut(c, g), passed: passedTestFiles(g.root, c.runnerDir, records) }, opts);
+  const files = unitTestFiles(c.runnerDir);
+  unitTests({ ...c, files, leaveOut: dirty ? [] : toolingLeaveOut(c, g), passed: passedTestFiles(g.root, c.runnerDir, records, files) }, opts);
+}
+
+// What package.json's test script runs: test/unit/**/*.test.ts, from runner/.
+function unitTestFiles(dir) {
+  const out = [];
+  const walk = (rel) => {
+    for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
+      const r = `${rel}/${e.name}`;
+      if (e.isDirectory()) walk(r);
+      else if (e.name.endsWith('.test.ts')) out.push(r);
+    }
+  };
+  walk('test/unit');
+  return out.sort();
 }
 
 // The slow tests of Threadbear's own tooling (landing, worktrees, check

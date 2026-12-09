@@ -181,6 +181,34 @@ test("another test file a script names counts, but not what that test reads", ()
   }
 });
 
+test("a script listing the test folder doesn't make every test file count", () => {
+  const root = tmp('listed');
+  try {
+    const put = writer(root);
+    // As deploy.mjs's unitTestFiles: the update lists the files to run them.
+    put('runner/scripts/deploy.mjs', "const walk = (rel) => fs.readdirSync(path.join(dir, rel));\nwalk('test/unit');\nconst data = fs.readdirSync(path.join(dir, 'test/fixtures'));\n");
+    put('runner/test/fixtures/a.json', '{}\n');
+    put('runner/test/unit/update.test.ts', "import '../../scripts/deploy.mjs';\n");
+    put('runner/test/unit/other.test.ts', '');
+    put('runner/test/helpers/clean-env.ts', '');
+    put('check.sh', '');
+    const files = ['test/unit/update.test.ts', 'test/unit/other.test.ts'];
+    const keys = () => testKeys(root, treeOf(root), files) as Map<string, string>;
+    const before = keys();
+    const changed = (rel: string, text: string) => {
+      const old = fs.readFileSync(path.join(root, rel), 'utf8');
+      put(rel, text);
+      const after = keys();
+      put(rel, old);
+      return files.filter((f) => after.get(f) !== before.get(f));
+    };
+    assert.deepEqual(changed('runner/test/unit/other.test.ts', '// x\n'), ['test/unit/other.test.ts']);
+    assert.deepEqual(changed('runner/test/fixtures/a.json', '[]\n'), ['test/unit/update.test.ts'], 'other files in a listed folder still count');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("a type-only import isn't read: Node strips it before the test runs", () => {
   const root = tmp('types');
   try {
