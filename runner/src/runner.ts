@@ -800,7 +800,7 @@ export type Drain = {
 };
 
 // How often a queued job's process is looked for (docs/protocol/updates.md, "Queued jobs").
-export const QUEUED_CHECK_MS = 3000;
+const QUEUED_CHECK_MS = 3000;
 
 // What a session's vault brief covers (Runner.vaultScope, RunnerDeps.memoryBrief).
 // `coordinates`: the project whose COORDINATOR.md a coordinator gets.

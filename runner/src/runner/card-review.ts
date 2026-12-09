@@ -70,7 +70,7 @@ export const NEVER_REVIEWED = new Set([...['create_thread', 'update_thread', 'in
 // again with nobody there: the reviewer judges it as it would that command
 // now. Only these fields, so nothing else rides along on its allow.
 const SELF_WAKE_FIELDS = new Set(['text', 'title', 'when', 'cron', 'threadId', 'check']);
-export function neverReviewed(card: Pick<CardForReview, 'name' | 'input'>, threadId: string): boolean {
+function neverReviewed(card: Pick<CardForReview, 'name' | 'input'>, threadId: string): boolean {
   if (!NEVER_REVIEWED.has(card.name)) return false;
   if (card.name !== 'mcp__threadbear__schedule_message') return true;
   const { input } = card;

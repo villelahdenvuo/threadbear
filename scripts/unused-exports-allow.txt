@@ -77,7 +77,6 @@ runner/src/adapters/acp/normalize.ts:isCompleteDiff
 runner/src/adapters/acp/turn-watch.ts:TurnKind
 runner/src/adapters/acp/turn-watch.ts:formatStallDuration
 runner/src/adapters/claude/adapter.ts:QUEUED_DENIED
-runner/src/adapters/claude/adapter.ts:askReason
 runner/src/adapters/claude/adapter.ts:cardClosedMessage
 runner/src/adapters/claude/adapter.ts:commandFile
 runner/src/adapters/claude/adapter.ts:outsideAsks
@@ -444,7 +443,6 @@ runner/src/protocol.ts:ReplyButtonSend
 runner/src/protocol.ts:ReplyButtonStart
 runner/src/protocol.ts:ReviewMarkInk
 runner/src/protocol.ts:ReviewMarkKind
-runner/src/protocol.ts:ReviewShot
 runner/src/protocol.ts:ReviewUserMarkKind
 runner/src/protocol.ts:TRANSIENT_TYPES
 runner/src/protocol.ts:ThreadStartedByKind

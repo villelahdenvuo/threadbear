@@ -17,7 +17,7 @@ import path from 'node:path';
 import { untrustedGit } from './safe-git.ts';
 
 export const TRY_REF = 'refs/threadbear/try';
-export const TRY_FILE = 'threadbear-try.json';
+const TRY_FILE = 'threadbear-try.json';
 
 export type TryInfo = { commit: string; branch?: string; thread?: string; at?: string };
 

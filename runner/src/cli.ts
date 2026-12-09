@@ -438,7 +438,7 @@ async function queuedCommand(cfg: ReturnType<typeof loadConfig>, id: string | un
   return 0;
 }
 
-export async function reportQueued(cfg: ReturnType<typeof loadConfig>, threadId: string, job: { id: string; pid: number; queued: boolean; what?: string; behind?: string }): Promise<void> {
+async function reportQueued(cfg: ReturnType<typeof loadConfig>, threadId: string, job: { id: string; pid: number; queued: boolean; what?: string; behind?: string }): Promise<void> {
   let client: RunnerClient | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
