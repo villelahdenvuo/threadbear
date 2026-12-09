@@ -165,6 +165,9 @@ export type ClaudeAdapterDeps = {
   // as each session starts, which then runs with Claude Code's own
   // auto-memory off so the vault's remember tool is the one way to save.
   autoMemoryOff?: () => boolean;
+  // Claude in Chrome for every session (runner.json claudeInChrome, on
+  // unless false), read as each session starts.
+  chrome?: () => boolean;
 };
 
 export class ClaudeAdapter implements AgentAdapter {
@@ -380,6 +383,23 @@ const ASKS_IN_ASK = new Set([...EDIT_TOOLS, 'NotebookEdit', 'Bash', 'WebFetch'])
 // The PreToolUse hook's tools: edits (onEditCall) and anything that can
 // queue (wouldAsk). A regex, as the CLI reads it.
 const QUEUE_HOOK_MATCHER = [...ASKS_IN_ASK, 'mcp__.*'].join('|');
+
+// Claude in Chrome (the CLI's own MCP server, on with CLAUDE_CODE_ENABLE_CFC):
+// it acts in Mike's real Chrome, signed in as him. Outside Full access its
+// calls ask on a card, in Auto too, unless a rule he saved here allows
+// them (onMcpCall): the CLI would let its tab tools, and sites on a
+// settings file's allow list, through without asking canUseTool. Only the
+// calls that just read which tabs and browsers there are go free.
+export const CHROME_PREFIX = 'mcp__claude-in-chrome__';
+const CHROME_FREE = new Set(['tabs_context_mcp', 'list_connected_browsers', 'shortcuts_list'].map((n) => CHROME_PREFIX + n));
+export const CHROME_REASON = 'Claude in Chrome acts in your own Chrome, signed in as you, so it asks outside Full access until you always allow it.';
+
+export function chromeAsks(name: string, mode: string): boolean {
+  return name.startsWith(CHROME_PREFIX) && !CHROME_FREE.has(name) && mode !== 'full';
+}
+
+// Logins whose year-long token kept Chrome off, said once each in the log.
+const chromeTokenNoted = new Set<string>();
 
 export const PLAN_RULES_REASON = 'This thread is in Plan first, so it asks before changing anything, whatever was always allowed before.';
 
@@ -657,6 +677,18 @@ class ClaudeSession implements AgentSession {
       if (report.skipped.length) deps.log.debug('claude login: left as it was', { account: opts.account.id, skipped: report.skipped });
     }
     const env = cliEnv(opts.account);
+    // Claude in Chrome: the CLI turns it on for an SDK session only from
+    // the environment or --chrome. The variable, so a CLAUDE_CODE_ENABLE_CFC=0
+    // the runner was started with still wins (runner.json claudeInChrome).
+    if (deps.chrome?.() !== false && env.CLAUDE_CODE_ENABLE_CFC === undefined) {
+      env.CLAUDE_CODE_ENABLE_CFC = '1';
+      // A setup token has only the user:inference scope, and the CLI then
+      // refuses Chrome: said once per login rather than left a mystery.
+      if (env.CLAUDE_CODE_OAUTH_TOKEN && !chromeTokenNoted.has(opts.account.id)) {
+        chromeTokenNoted.add(opts.account.id);
+        deps.log.info('claude in chrome: off for this login, as its year-long token has only the user:inference scope', { account: opts.account.id });
+      }
+    }
     this.oneReply = deps.oneReply?.() === true;
     const untrusted = opts.untrustedProjectSettings;
     // Claude's native sandbox confines Ask/Auto shells on macOS and Linux.
@@ -941,6 +973,9 @@ class ClaudeSession implements AgentSession {
       }
       if (/\.threadbear/i.test(text)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: PATCH_FOLDER_REFUSED } };
       if (typeof call.tool_use_id === 'string') this.openEditWindow(call.tool_use_id);
+      if (chromeAsks(call.tool_name, this.mode) && ![...this.savedRules].some((r) => planRuleCovers(r, call.tool_name!, call.tool_input && typeof call.tool_input === 'object' ? call.tool_input as Record<string, unknown> : {}))) {
+        return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: CHROME_REASON } };
+      }
     }
     // Outside content reached this thread with nobody watching: a call that
     // sends or posts asks Mike first, even on Auto, as a hook's ask comes
@@ -1096,7 +1131,7 @@ class ClaudeSession implements AgentSession {
     if (target !== undefined && this.runsAsCode(target)) return true;
     // Auto's classifier lets the rest through, or asks about the odd one,
     // which then gets a card of its own.
-    if (this.mode === 'auto') return false;
+    if (this.mode === 'auto') return chromeAsks(name, this.mode);
     return ASKS_IN_ASK.has(name) || name.startsWith('mcp__');
   }
 

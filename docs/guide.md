@@ -698,6 +698,15 @@ always asks about, or an MCP tool. If Threadbear's check of a file fails, the
 card asks anyway and says the check failed. The iPhone and the website show
 the same line.
 
+Claude threads can use Claude in Chrome, the browser extension, when you
+have it installed and signed in to the same Claude account. It acts in your
+own Chrome, signed in to your sites, so outside Full access each of its
+actions asks on a card, in Auto too, until you always allow that action.
+Only listing your tabs and browsers never asks. A login that runs on a
+year-long token gets no Chrome: that token can't use it, and the runner log
+says so once. To turn Chrome off for every thread, put
+`"claudeInChrome": false` in `runner.json`.
+
 The mode belongs to one thread. On the Mac a new thread starts on the
 mode you last picked for one, as it does the model (Plan first aside, which
 is for one task), so if you're unsure about a task, switch it to Ask before

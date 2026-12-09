@@ -31,6 +31,7 @@ export function testConfig(home: string, extra: Partial<Config> = {}): Config {
     followMain: false,
     bulletReplies: true,
     oneReply: false,
+    claudeInChrome: false,
     // On for real runners (config.ts); off here so a test's code change
     // doesn't start a review it isn't about. lab-review.test.ts turns it on.
     labReview: false,

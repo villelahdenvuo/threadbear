@@ -146,6 +146,9 @@ export type Config = {
   // and a headline, and the agent's message straight after it is the
   // turn's reply. Off by default while Mike tries it (1 Nov 2026).
   oneReply: boolean;
+  // Claude in Chrome in Claude threads (CLAUDE_CODE_ENABLE_CFC): on unless
+  // runner.json says "claudeInChrome": false.
+  claudeInChrome: boolean;
   // Review by another lab (runner/lab-review.ts): a turn that changed code
   // and needs nothing is reviewed on the other provider before it counts as
   // done. On unless runner.json has `labReview: false` (Settings > General);
@@ -251,6 +254,7 @@ export type RunnerJson = {
   jobPriority?: string;
   bulletReplies?: boolean;
   oneReply?: boolean;
+  claudeInChrome?: boolean;
   labReview?: boolean;
   labReviewers?: unknown;
   labPanel?: unknown;
@@ -518,6 +522,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { readOnl
     // On unless runner.json turns it off (2 Nov: Mike found it the right
     // balance, and it's no longer in Settings).
     oneReply: json.oneReply !== false,
+    claudeInChrome: json.claudeInChrome !== false,
     labReview: json.labReview !== false,
     ...reviewerLists(json.labReviewers, json.labPanel),
     labPanelLines: typeof json.labPanelLines === 'number' && Number.isFinite(json.labPanelLines) && json.labPanelLines >= 0 ? Math.floor(json.labPanelLines) : LAB_PANEL_LINES,

@@ -509,6 +509,7 @@ async function main(): Promise<void> {
       ),
     }),
     oneReply: () => cfg.oneReply,
+    chrome: () => cfg.claudeInChrome,
     alwaysAsk: ALWAYS_ASK_TOOLS,
     neverAsk: NEVER_ASK_TOOLS,
     claudeMainDir: cfg.claudeMainDir,

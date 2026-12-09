@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import { ClaudeAdapter, OUTSIDE_SEND_REASON, OUTSIDE_TB_REASON, PLAN_RULES_REASON, alwaysAllow, askSource, planFileWrite, planOtherMatcher, planRuleCovers, modelChoices, sdkPermissionMode, sendsOut, terminalMcpTools } from '../../src/adapters/claude/adapter.ts';
+import { CHROME_REASON, ClaudeAdapter, OUTSIDE_SEND_REASON, OUTSIDE_TB_REASON, PLAN_RULES_REASON, alwaysAllow, askSource, planFileWrite, planOtherMatcher, planRuleCovers, modelChoices, sdkPermissionMode, sendsOut, terminalMcpTools } from '../../src/adapters/claude/adapter.ts';
 import type { SessionSink, AdapterOutput, ToolApprovalAnswer, ToolApprovalRequest } from '../../src/adapters/types.ts';
 import { ProcessRegistry } from '../../src/proc.ts';
 import { nullLogger } from '../../src/log.ts';
@@ -740,6 +740,52 @@ test("sessions turn Claude Code's auto-memory off only when the memory vault say
   const off = start([], {}, { autoMemoryOff: () => true });
   assert.equal(off.state.options.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, '1');
   off.state.close!();
+});
+
+// Claude in Chrome: on for every session unless runner.json turns it off,
+// or the runner was started with CLAUDE_CODE_ENABLE_CFC set already.
+test('sessions turn Claude in Chrome on unless the runner says not to', (t) => {
+  const inherited = process.env.CLAUDE_CODE_ENABLE_CFC;
+  delete process.env.CLAUDE_CODE_ENABLE_CFC;
+  t.after(() => {
+    if (inherited === undefined) delete process.env.CLAUDE_CODE_ENABLE_CFC;
+    else process.env.CLAUDE_CODE_ENABLE_CFC = inherited;
+  });
+  const plain = start();
+  assert.equal(plain.state.options.env.CLAUDE_CODE_ENABLE_CFC, '1');
+  plain.state.close!();
+  const off = start([], {}, { chrome: () => false });
+  assert.equal(off.state.options.env.CLAUDE_CODE_ENABLE_CFC, undefined);
+  off.state.close!();
+  process.env.CLAUDE_CODE_ENABLE_CFC = '0';
+  const kept = start();
+  assert.equal(kept.state.options.env.CLAUDE_CODE_ENABLE_CFC, '0');
+  kept.state.close!();
+});
+
+// The CLI lets Chrome's tab tools, and sites a settings file allows, through
+// without canUseTool: outside Full the hook asks, in Auto too, unless a
+// rule saved here covers the call.
+test('Claude in Chrome calls ask outside Full access, Auto included, unless a saved rule allows them', async () => {
+  const decision = async (s: ReturnType<typeof start>, name: string) =>
+    (await s.state.options.hooks.PreToolUse[0].hooks[0]({ hook_event_name: 'PreToolUse', tool_name: name, tool_use_id: 'c1', tool_input: { url: 'https://example.com' } }))?.hookSpecificOutput;
+  for (const mode of ['ask', 'auto', 'plan']) {
+    const s = start([], { permissionMode: mode });
+    for (const tool of ['navigate', 'tabs_create_mcp', 'computer', 'shortcuts_execute']) {
+      const out = await decision(s, `mcp__claude-in-chrome__${tool}`);
+      assert.equal(out?.permissionDecision, 'ask', `${mode} ${tool}`);
+      assert.equal(out?.permissionDecisionReason, CHROME_REASON);
+    }
+    assert.equal((await decision(s, 'mcp__claude-in-chrome__tabs_context_mcp'))?.permissionDecision, undefined, mode);
+    s.state.close!();
+  }
+  const full = start([], { permissionMode: 'full' });
+  assert.equal((await decision(full, 'mcp__claude-in-chrome__navigate'))?.permissionDecision, undefined);
+  full.state.close!();
+  const saved = start(['mcp__claude-in-chrome__navigate'], { permissionMode: 'auto' });
+  assert.equal((await decision(saved, 'mcp__claude-in-chrome__navigate'))?.permissionDecision, undefined);
+  assert.equal((await decision(saved, 'mcp__claude-in-chrome__computer'))?.permissionDecision, 'ask');
+  saved.state.close!();
 });
 
 // Without this the CLI nudged the model after every end_turn ("[Your
