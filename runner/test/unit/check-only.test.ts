@@ -39,6 +39,7 @@ function checkout(webTest = 'true') {
   put('node_modules/.keep', '');
   put('node_modules/.package-lock.json', '{}');
   put('mock-runner/ok.mjs', '');
+  put('scripts/unused-exports.mjs', '');
   put('mock-runner/node_modules/.package-lock.json', '{}');
   put('desktop/.keep', '');
   // swift and cargo that pass at once.

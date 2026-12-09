@@ -176,6 +176,7 @@ test('check.sh --part runs just the Linux steps or just the Mac ones, which toge
     put('node_modules/.keep', '');
     put('node_modules/.package-lock.json', '{}');
     put('mock-runner/ok.mjs', '');
+    put('scripts/unused-exports.mjs', '');
     put('mock-runner/node_modules/.package-lock.json', '{}');
     put('desktop/.keep', '');
     put('ios/ThreadbearKit/.keep', '');

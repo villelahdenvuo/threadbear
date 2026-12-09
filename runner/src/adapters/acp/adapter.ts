@@ -574,7 +574,7 @@ export const UNSOLICITED_IDLE_SETTLE_MS = 60_000;
 // left a shell "running" with nothing behind it for 26 hours: thread
 // 06566c70, 4 Dec 2026). Nothing times out while a card or a Threadbear tool
 // waits on Mike, and sub-agents' frames and opencode.db progress count.
-export { ACP_LOCAL_TOOL_STALL_MS, ACP_OPEN_WORK_SILENCE_MS, ACP_STOP_GRACE_MS, ACP_TURN_SILENCE_MS, EXECUTOR_DIAGNOSTIC_GRACE_MS, UNSOLICITED_TOOL_STALL_MS } from './turn-watch.ts';
+export { ACP_LOCAL_TOOL_STALL_MS, ACP_STOP_GRACE_MS, ACP_TURN_SILENCE_MS, EXECUTOR_DIAGNOSTIC_GRACE_MS } from './turn-watch.ts';
 const SHELL_TOOL_NAME = /^(?:execute|bash|shell|terminal|run_command)$/i;
 // How long before its first frame reached the runner a shell's command may
 // have started (a busy runner reads frames late; Codex's review).
@@ -811,8 +811,24 @@ export class AcpSession implements AgentSession {
     this.proc.onExit = (err) => {
       const turn = this.turn;
       if (err && turn && !turn.interrupted) {
-        const fail = turn.quota ? this.failureFor(turn) : this.failureFor(turn, err);
-        if (fail.errorKind === 'usageLimit' || fail.errorKind === 'network' || turn.quota || this.watch.state.kind === 'diagnosing') {
+        // Only classify network errors from structured turn diagnostics
+        // (turn.quota / turn.failure), never raw process stderr tails attached
+        // to `err`: a crash whose last 5 stderr lines mention EPIPE or
+        // ECONNREFUSED is a crash, not an API outage. Still keep usageLimit
+        // detection when a CLI prints a quota error to stderr and exits
+        // (even after a generic turn.failure such as "Internal error").
+        const fail = turn.quota || turn.failure || this.watch.state.kind === 'diagnosing' ? this.failureFor(turn) : undefined;
+        if (fail && (fail.errorKind === 'usageLimit' || fail.errorKind === 'network' || turn.quota)) {
+          this.exited(exitErrorFor(fail, err.message, err));
+          return;
+        }
+        if (outOfUsage({ message: err.message })) {
+          const name = providerName(this.deps.agent.provider);
+          const msg = `${this.opts.account.id} is out of ${name} usage, so ${name} stopped before doing anything (${err.message.replace(/[.\s]+$/, '')}).`;
+          this.exited(new SessionUsageLimitError(msg, { cause: err }));
+          return;
+        }
+        if (fail && this.watch.state.kind === 'diagnosing') {
           this.exited(exitErrorFor(fail, err.message, err));
           return;
         }
@@ -1013,10 +1029,14 @@ export class AcpSession implements AgentSession {
   // One at a time, and until the agent is where the thread's mode is now:
   // a quick Full then Ask must not end on whichever answer came last.
   private applyMode(): Promise<void> {
-    const run = this.modeChain.then(() => this.settleMode());
+    this.modesSettling++;
+    const run = this.modeChain.then(() => this.settleMode()).finally(() => this.modesSettling--);
     this.modeChain = run.catch(() => undefined);
     return run;
   }
+
+  // Mode switches asked for and not yet settled (applyMode), for fullNow.
+  private modesSettling = 0;
 
   private effectiveMode(): PermissionMode {
     // Cursor's agent mode runs edits without asking, so a Cursor coordinator
@@ -2449,6 +2469,17 @@ export class AcpSession implements AgentSession {
     const ids = this.held.flatMap((m) => (m.id ? [m.id] : []));
     if (this.turn?.id && !this.turn.unsolicited && !this.turn.dispatched) ids.push(this.turn.id);
     return ids;
+  }
+
+  // Its requests read the mode as they're asked. An agent with session
+  // modes that differ by thread mode (Cursor's agent over its read-only ask,
+  // OpenCode's build over plan) holds the old one till it's switched, and a
+  // switch that fails on Full is let go (setAgentMode): Full only once it's
+  // in the mode Full calls for, with no switch still going (Session.fullNow).
+  fullNow(): boolean {
+    if ((this.state !== 'turn' && this.state !== 'ready') || this.effectiveMode() !== 'full' || this.modesSettling > 0) return false;
+    const want = this.deps.agent.modeFor('full');
+    return (['plan', 'ask', 'auto'] as const).every((m) => this.deps.agent.modeFor(m) === want) || want === this.currentMode;
   }
 
   unreadMessage(): boolean {

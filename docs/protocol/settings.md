@@ -511,7 +511,7 @@ thread to another login when the one it's on runs out of room.
   hold as `defaults.accountId`, nor picked as the default login): it's
   for its folders' threads and the one it was named for, and a named
   `model` doesn't spill over into it from another folder. The Mac app
-  keeps the same rule for its own last pool and for Unpin. When a `model` is named, the runner looks for
+  keeps the same rule for its own last pool, its synced `lastPicker` and for Unpin. Runner heartbeats carry `folderKept: true` on `usagePools` entries with `folders` (backend API 130) so phones skip them when falling back and never remember them as `lastPicker.poolId` either. When a `model` is named, the runner looks for
   logins listing that model. With a named pool it looks inside that pool,
   using `provider` if given. Otherwise it tries the preferred pool first,
   then the other pools in order, looking for a matching login with room.
@@ -839,6 +839,14 @@ thread to another login when the one it's on runs out of room.
   refused), or when Grok says a prepaid or on-demand balance is carrying it.
   Signed-out and plan-ended logins aren't read. A login with no reading at
   all is read once, so a Grok login shows its room before its first turn.
+  A Codex read refused with a sign-in error (an expired access token, which
+  this read doesn't renew) asks Codex to refresh it (`account/read` with
+  `refreshToken`) and reads once more. A refresh refused for a spent
+  refresh token, or a read refused again, counts the login signed out, as
+  after a refused turn, with no warning (since 8 Dec 2026). Not when the
+  refresh failed another way (offline), when a turn's reading landed while
+  the read was out, or when `codex login` wrote auth.json since the read
+  started.
 - **Grok's readings** (`runner/src/adapters/acp/grok-billing.ts`). Grok's
   `_x.ai/billing` gives the share of the plan's period used
   (`creditUsagePercent`) and the period (`USAGE_PERIOD_TYPE_WEEKLY`, its

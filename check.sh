@@ -17,15 +17,19 @@
 #
 #   (no options)  runner typecheck, unit tests and deploy tests, then the
 #                 desktop app's Rust tests and build (desktop/)
-#   --quick       runner typecheck and unit tests, plus
+#   --quick       runner typecheck and unit tests, macOS runner deploy tests
+#                 when deploy/launcher files changed, plus
 #                 the desktop app's core and client tests when
-#                 desktop/ changed, the public site's build (site/)
+#                 desktop/ changed, the unused exports check
+#                 (scripts/unused-exports.mjs) when any code changed,
+#                 the public site's build (site/)
 #                 when it or the guide changed, and the GPUI specs'
 #                 pairing check (features/verify-pairing.mjs) when a
 #                 spec, its steps or docs/gpui-port/features.md changed,
 #                 and their steps' typecheck when features/ changed
 #   --runner      only the runner's typecheck and unit tests, nothing else
-#                 that --quick adds (Convex, web, mock runner, iPhone kit), on
+#                 that --quick adds (Convex, web, mock runner, lint, unused
+#                 exports, iPhone kit), on
 #                 main too: the runner's self-update runs this (deploy.mjs),
 #                 so a website test can't hold the runner back, and a Linux
 #                 check host can take it
@@ -53,9 +57,12 @@
 # their own, one at a time, and a pass then counts: the step's line lists
 # the tests that needed it (runner_unit_tests, below, says why).
 #
-# The deploy tests (a few minutes) only run when something they cover
-# changed from main: runner/scripts/, launch.mjs, the launcher or the tests
-# themselves. The iPhone app's ThreadbearKit
+# The deploy tests (a few minutes, macOS only) run in --quick too whenever
+# something they cover changed from main: runner/scripts/*.{mjs,sh},
+# launch.mjs, the launcher, the tests themselves, or the runner/src modules
+# those scripts import (convex-admin, platform, rpc-auth, safe-git,
+# secure-url, startup-env, system-tools, trusted-fs). They stay out of
+# --runner so self-update checks can still run on a Linux host. The iPhone app's ThreadbearKit
 # tests run with any of the options when ios/ or shared/cases changed
 # (IOS_NEEDS, below), --quick included, so
 # `tb land` runs them (MicTapTests guards a crash the phone hit twice).
@@ -810,6 +817,22 @@ record_test_passes() {
   done
 }
 
+# A worktree's node_modules may be a link to the main checkout's
+# (worktree-setup.sh). Once this branch's lock differs from the one there
+# (a release bring-in, a package bump), the link runs lint and tests against
+# the old packages: two forks' bring-ins failed lint on an old mikecann-lint
+# (4 Dec). The link goes (not the files it points at), so the steps below
+# install this branch's own.
+for dir in . runner mock-runner features; do
+  link="$ROOT/$dir/node_modules"
+  [ -L "$link" ] || continue
+  target="$(readlink "$link")"
+  case "$target" in /*) ;; *) target="$ROOT/$dir/$target" ;; esac
+  if ! cmp -s "$ROOT/$dir/package-lock.json" "$(dirname "$target")/package-lock.json"; then
+    echo "$dir: package-lock.json differs from the linked checkout's, so its own npm ci"
+    rm "$link"
+  fi
+done
 # A finished install only: npm writes node_modules/.package-lock.json last,
 # so one cut off partway (no .bin) is installed again. A link (a thread's
 # worktree shares the main checkout's) is replaced, never installed through:
@@ -875,6 +898,17 @@ if [ "$RUNNER_ONLY" = 0 ]; then
   if [ "$FAILED" != "$lint_before" ] && [ -f "$LOGS/lint.log" ]; then
     printf '\nA file over its count in eslint-suppressions.json shows every old problem of that rule in it, not just the new one.\nFix the one this change added (git diff shows which); the rest were there before. Never hand-edit the file: npx eslint <file> --suppress-rule <rule> records one that must stay.\n' >>"$LOGS/lint.log"
   fi
+  # An export nothing imports any more: dead code, or an old API left for the
+  # next agent to copy (Mike, 8 Dec 2026). scripts/unused-exports.mjs reads
+  # every code file each time, a second or two, as the export that lost its
+  # last importer is in a file the landing didn't touch, which the lint above
+  # never sees. What was there that day passes (unused-exports-allow.txt
+  # beside it); the script's header says what counts as a use.
+  if needed '\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|html)$|(^|/)package\.json$|^scripts/unused-exports-allow\.txt$'; then
+    step "unused exports" "$ROOT" node scripts/unused-exports.mjs
+  else
+    skip "unused exports" "no code changed"
+  fi
   # The public site (site/) makes its docs pages from docs/guide.md (and the
   # experiments list from docs/experiments.md), and its build refuses some
   # guide content: a section with no icon in site/docs-icons.json, a link
@@ -920,8 +954,10 @@ if needed '\.md$|^runner/|^scripts/|^site/|^convex/'; then
 else
   skip "docs checks" "no doc or code they check changed"
 fi
-if [ "$QUICK" = 0 ]; then
-  if needed '^runner/(scripts/|launch\.mjs$|launcher/|test/deploy/)'; then
+if [ "$RUNNER_ONLY" = 0 ] && in_part "runner deploy tests"; then
+  if [ "$(uname -s)" != Darwin ]; then
+    printf 'skip  %-20s (%s)\n' "runner deploy tests" "macOS only: uses plutil and codesign"
+  elif needed '^runner/(scripts/[^/]*\.(mjs|sh)$|launch\.mjs$|launcher/|test/deploy/|src/(convex-admin|platform|rpc-auth|safe-git|secure-url|startup-env|system-tools|trusted-fs)\.ts$)'; then
     step "runner deploy tests" "$ROOT/runner" bash test/deploy/run.sh
   else
     skip "runner deploy tests" "nothing they cover changed"

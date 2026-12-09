@@ -38,6 +38,7 @@ function checkout(feature: string, typecheck = 'true') {
   put('node_modules/.keep', '');
   put('node_modules/.package-lock.json', '{}');
   put('mock-runner/ok.mjs', '');
+  put('scripts/unused-exports.mjs', '');
   put('docs/gpui-port/features.md', '| `highlights.board` | The board |\n');
   put('features/board.feature', feature);
   put('features/steps/board.steps.ts', '');
