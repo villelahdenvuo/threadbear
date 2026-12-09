@@ -13,7 +13,7 @@ import { pointCurrent, readCurrentLink, readState, releaseExists, runnerJsonBrok
 import { connectRpc } from './rpc-client.mjs';
 import { git, gitResult, refuseSubstitutes, snapshotCommit, snapshotDigest, RELEASE_PATHS } from './deploy-git.mjs';
 import { endTask, restartCommandText, schtasks, taskArgs, taskExists, taskName } from './windows-task.mjs';
-import { ChecksUnavailable, Fail, SLEPT_EXIT, SleptThrough, UNAVAILABLE_EXIT, checkHostsFrom, checkSlept, nodeBeforeLaunch, packagesInstalled, remoteChecks, unlinkPackages, sleepCount, smokeHello, smokeTimedOut, step, unitTests } from './deploy-steps.mjs';
+import { ChecksUnavailable, Fail, SLEPT_EXIT, SleptThrough, UNAVAILABLE_EXIT, checkHostsFrom, checkSlept, nodeBeforeLaunch, packagesInstalled, remoteChecks, unlinkPackages, sleepCount, smokeHello, smokeTimedOut, step, unitTests, passedTestFiles, checkRecordsDir } from './deploy-steps.mjs';
 // THREADBARE_* was the old name for these variables (config.ts, adoptOldNames).
 for (const [k, v] of Object.entries(process.env)) {
   const name = k.startsWith('THREADBARE_') ? 'THREADBEAR_' + k.slice(11) : undefined;
@@ -806,7 +806,11 @@ function checks(c, g, dirty) {
     step('Installing the repo\'s packages', c.npm, ['ci', '--no-audit', '--no-fund'], { ...opts, cwd: g.root });
   }
   step('Typecheck', c.npm, ['run', 'typecheck'], opts);
-  unitTests({ ...c, leaveOut: dirty ? [] : toolingLeaveOut(c, g) }, opts);
+  // Only for the real data dir, as check.sh: a sandbox's runner has its own.
+  // THREADBEAR_CHECK_PASSES=off or runner.json's "checkPasses": false turn it off.
+  const recordsOn = path.resolve(c.home) === path.resolve(DEFAULT_HOME) && process.env.THREADBEAR_CHECK_PASSES !== 'off' && readJson(path.join(c.home, 'runner.json'))?.checkPasses !== false;
+  const records = recordsOn ? checkRecordsDir() : '';
+  unitTests({ ...c, leaveOut: dirty ? [] : toolingLeaveOut(c, g), passed: passedTestFiles(g.root, c.runnerDir, records) }, opts);
 }
 
 // The slow tests of Threadbear's own tooling (landing, worktrees, check

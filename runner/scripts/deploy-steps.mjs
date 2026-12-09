@@ -236,16 +236,25 @@ export function remoteChecks(hosts, root, opts, io = {}) {
 export const TEST_LIMITS = ['--test-timeout=300000', '--test-force-exit'];
 // c.leaveOut: test files (from runner/) the run leaves out, from
 // scripts/tooling-tests.mjs (deploy.mjs's toolingLeaveOut says when).
+// c.passed: test files a check on this machine passed with exactly the
+// files they read now (passedTestFiles), also left out.
 export function unitTests(c, opts, io = {}) {
   const { say = console.log } = io;
   // On Windows, only the files that cover what Windows alone runs
   // (test/windows-update-gate.txt says why): no landing is checked on
   // Windows, so the whole suite there is a report on GitHub, not a gate.
-  const leaveOut = new Set(c.leaveOut ?? []);
+  const tooling = new Set(c.leaveOut ?? []);
+  const passed = new Set((c.passed ?? []).filter((f) => !tooling.has(f)));
   let suite = (c.platform ?? process.platform) === 'win32' ? [c.node ?? process.execPath, ['scripts/test-windows.mjs', '--gate']] : [c.npm, ['test']];
-  if (leaveOut.size && suite[0] === c.npm) {
-    const files = unitTestFiles(opts.cwd ?? '.').filter((f) => !leaveOut.has(f));
-    say(`Leaving out ${leaveOut.size} tooling test files: nothing they test changed since the running release.`);
+  if ((tooling.size || passed.size) && suite[0] === c.npm) {
+    const files = unitTestFiles(opts.cwd ?? '.').filter((f) => !tooling.has(f) && !passed.has(f));
+    if (tooling.size) say(`Leaving out ${tooling.size} tooling test files: nothing they test changed since the running release.`);
+    if (passed.size) say(`Leaving out ${passed.size} test files a check passed with these exact files (check.sh's pass records).`);
+    // node --test with no files would find and run every test file itself.
+    if (!files.length) {
+      say('Unit tests: every file passed a check before; nothing to run.');
+      return;
+    }
     suite = [c.node ?? process.execPath, ['--import=./test/helpers/clean-env.ts', '--test', '--test-reporter=spec', ...TEST_LIMITS, ...files]];
   }
   try {
@@ -262,6 +271,39 @@ export function unitTests(c, opts, io = {}) {
     step(`Rerunning ${files.join(', ')}`, c.node ?? process.execPath, ['--import=./test/helpers/clean-env.ts', '--test', '--test-reporter=spec', '--test-concurrency=1', ...TEST_LIMITS, ...files], opts, io);
     say(`Flaky: ${files.join(', ')} failed in the full run and passed alone (first run's output: ${e.logFile})`);
   }
+}
+
+// The test files (from runner/) that check.sh's pass records say passed
+// with exactly what they read in this checkout now (scripts/check-cache.mjs
+// makes the keys from what the files hold, so a landing's pass in a worktree
+// counts here). A self-update of main reran the whole suite that main's
+// landing had just passed, beside the next landing's check: on 9 Dec two
+// suites at once at a load of 56 on 8 cores took a landing past 20 minutes.
+// Empty when anything is off: no records, no check-cache.mjs, a failed run,
+// or a line missing.
+export function passedTestFiles(root, runnerDir, records, { node = process.execPath, spawn = spawnSync, tmpdir = os.tmpdir() } = {}) {
+  const script = path.join(root, 'scripts', 'check-cache.mjs');
+  if (!records || !fs.existsSync(path.join(records, 'tests')) || !fs.existsSync(script)) return [];
+  const files = unitTestFiles(runnerDir);
+  if (!files.length) return [];
+  const tree = path.join(tmpdir, `threadbear-deploy-tree-${process.pid}.txt`);
+  try {
+    if (spawn(node, [script, 'tree', root, tree], { stdio: 'ignore' }).status !== 0) return [];
+    const r = spawn(node, [script, 'tests', tree, root, records, ...files], { cwd: runnerDir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    if (r.status !== 0) return [];
+    const lines = String(r.stdout ?? '').split('\n').filter(Boolean);
+    if (lines.length !== files.length) return [];
+    return lines.map((l) => l.split(' ')).filter(([verdict, f]) => verdict === 'skip' && files.includes(f)).map(([, f]) => f);
+  } finally {
+    fs.rmSync(tree, { force: true });
+  }
+}
+
+// Where check.sh keeps its pass records for the real data dir.
+export function checkRecordsDir(platform = process.platform, env = process.env, home = os.homedir()) {
+  if (platform === 'win32') return '';
+  if (platform === 'darwin') return path.join(home, 'Library', 'Caches', 'Threadbear', 'check-passes');
+  return path.join(env.XDG_CACHE_HOME || path.join(home, '.cache'), 'threadbear', 'check-passes');
 }
 
 // What package.json's test script runs: test/unit/**/*.test.ts, from runner/.
