@@ -815,8 +815,10 @@ function checks(c, g, dirty) {
 }
 
 // What package.json's test script runs: test/unit/**/*.test.ts, from runner/.
+// None in a checkout without the folder (the deploy tests' small repos).
 function unitTestFiles(dir) {
   const out = [];
+  if (!fs.existsSync(path.join(dir, 'test', 'unit'))) return out;
   const walk = (rel) => {
     for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
       const r = `${rel}/${e.name}`;
